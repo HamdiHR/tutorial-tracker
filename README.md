@@ -74,7 +74,7 @@ The hosted app keeps a full copy of your tutorial and progress on the device, so
 - **Two devices edit the same thing?** The newest change wins. If two notes differ, the older text is kept as a "Conflict" copy so nothing is lost.
 - **Settings > Sync** shows what is waiting, lets you Sync now, Export a JSON backup, Restore from a backup, or Reset the device copy.
 - **Signing out** warns you if changes are still waiting; sign out only after they are sent.
-- **Limits:** a second tab of the same app works only while online; step title/body edits have no conflict copy; the JSON backup does not include file contents; images over 6 MB are not kept offline.
+- **Limits:** a second tab of the same app works only while online; the JSON backup does not include file contents; images over 6 MB are not kept offline.
 - Each task has an **Activity** section listing ticks, notes and edits, including changes still waiting to upload.
 
 ## Updating the app itself
