@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.44.0 (2026-11-29)
+
+### Features
+- export the timeline as PNG, SVG or PDF
+
 ## 0.43.0 (2026-11-29)
 
 ### Features
