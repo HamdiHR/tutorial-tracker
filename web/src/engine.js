@@ -56,7 +56,24 @@ const noteServerTime = (r, sentAt) => {
 };
 const netErr = () => Object.assign(new Error('Cannot reach the server. Check your connection.'), { network: true });
 /** Send one queued change to the server, with its operation id so a retry is never applied twice. */
+let cfgP = null;
+const siteConfig = () => (cfgP ||= fetch('/api/config').then((r) => r.json()).catch((e) => { cfgP = null; throw e; }));
+/** Upload a file that was attached offline to Supabase Storage. Safe to repeat: an object that is already there counts as done. */
+async function sendFile(op) {
+  const blob = await kv.get('blob:' + op.id);
+  if (!blob) return 0; // already uploaded earlier (or cleared): nothing left to do
+  let t, cfg;
+  try { t = await tokenProvider(); cfg = await siteConfig(); } catch { throw netErr(); }
+  if (!t || !cfg?.supabaseUrl) throw netErr();
+  let r;
+  try { r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/task-files/${op.path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${t}`, 'content-type': op.mime, 'x-upsert': 'false', 'cache-control': '3600' }, body: blob }); } catch { throw netErr(); }
+  if (r.ok) { await kv.del('blob:' + op.id); await kv.del('blobpath:' + op.path); return 0; }
+  const e = await r.json().catch(() => ({}));
+  if (r.status === 409 || /duplicate|already exists/i.test(e.message || e.error || '')) { await kv.del('blob:' + op.id); await kv.del('blobpath:' + op.path); return 0; }
+  throw Object.assign(new Error(e.message || e.error || `Upload failed (${r.status})`), { status: r.status });
+}
 async function send(op) {
+  if (op.kind === 'file') return sendFile(op);
   let t;
   try { t = await tokenProvider(); } catch { throw netErr(); }
   if (!t) throw netErr();
@@ -125,7 +142,7 @@ async function run1() {
     await post({ type: 'init', state: saved, contentUrl: '/engine/content.db', wasmUrl: '/engine/sqlite3.wasm', version: 'web' });
     if (seq !== writeSeq) { stop('idle'); return run1(); } // something was saved while loading: the loaded copy is stale
     // rebase: the loaded copy does not know about changes still waiting to upload, so apply them on top (like git rebase)
-    for (const op of queue || []) { const u = new URL(op.url, location.origin); try { await post({ type: 'call', method: op.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: op.body }); } catch {} }
+    for (const op of queue || []) { if (op.kind === 'file') continue; const u = new URL(op.url, location.origin); try { await post({ type: 'call', method: op.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: op.body }); } catch {} }
     state = 'ready';
     try { navigator.storage?.persist?.(); } catch {} // ask the browser not to clear this device's copy (and waiting changes) when space runs low
     if (queue?.length && navigator.onLine !== false) flush();
@@ -173,6 +190,7 @@ export const engine = {
     queueReady = first.then((lead) => (lead ? loadQueue() : (queue = [], failed = [], conflicts = 0, undefined)));
     return (attachP = first.then((lead) => (lead ? start() : undefined))); // resolves when the first start attempt is over
   },
+  userId: () => userId,
   role: () => (isLeader ? 'leader' : 'follower'),
   /** Changes waiting in ANY tab of this browser (the outbox is shared storage): used before sign-out. */
   async pendingAny() { return Math.max(queue?.length || 0, ((await kv.get(okey())) || []).length); },
@@ -216,6 +234,40 @@ export const engine = {
     if (navigator.onLine !== false) flush();
     return r.result;
   },
+  /** Attach a file with no connection: keep the bytes on this device and upload them (before the changes that mention them) when back online. */
+  async enqueueFile({ path, mime, name, blob }) {
+    await queueReady;
+    if (state !== 'ready' || !userId) throw netErr();
+    const id = crypto.randomUUID();
+    if (!(await kv.put('blob:' + id, blob))) throw new Error('This device has no room to keep the file. Free some space or connect and try again.');
+    await kv.set('blobpath:' + path, id);
+    queue.push({ id, kind: 'file', path, mime, name, size: blob.size, ts: Date.now() + clockOffset });
+    await saveQueue(); notify();
+    if (navigator.onLine !== false) flush();
+  },
+  /** A file this device still holds (waiting to upload) or a picture it saw before, for showing without a connection. */
+  async localBlob(path) {
+    const pid = await kv.get('blobpath:' + path);
+    const waiting = pid && (await kv.get('blob:' + pid));
+    if (waiting) return { blob: waiting, pending: true };
+    const hit = await kv.get('img:' + path);
+    if (hit?.blob) { hit.at = Date.now(); kv.set('img:' + path, hit); return { blob: hit.blob, pending: false }; }
+    return null;
+  },
+  /** Remember a viewed picture (newest kept, 40 MB cap) so it can still be shown offline. */
+  async cacheImage(path, url) {
+    try {
+      if (await kv.get('img:' + path)) return;
+      const r = await fetch(url); if (!r.ok) return;
+      const blob = await r.blob(); if (blob.size > 6 * 1024 * 1024) return;
+      if (!(await kv.put('img:' + path, { blob, at: Date.now(), z: blob.size }))) return;
+      const idx = ((await kv.get('imgidx')) || []).filter((x) => x.p !== path); idx.push({ p: path, z: blob.size, at: Date.now() });
+      let total = idx.reduce((n, x) => n + x.z, 0);
+      idx.sort((a, b) => a.at - b.at);
+      while (total > 40 * 1024 * 1024 && idx.length > 1) { const old = idx.shift(); total -= old.z; await kv.del('img:' + old.p); }
+      await kv.set('imgidx', idx);
+    } catch {}
+  },
   flush,
   noteServerTime,
   clockOffset: () => clockOffset,
@@ -223,15 +275,15 @@ export const engine = {
   conflictCount: () => conflicts,
   lastSync: () => lastSync,
   /** What is waiting to upload, oldest first (for the Sync panel). */
-  pendingList: () => (queue || []).map((o) => ({ id: o.id, method: o.method, path: new URL(o.url, location.origin).pathname, at: o.ts })),
-  failedList: () => failed.map((o) => ({ method: o.method, path: new URL(o.url, location.origin).pathname, at: o.at, error: o.error })),
+  pendingList: () => (queue || []).map((o) => (o.kind === 'file' ? { id: o.id, file: o.name, path: '', at: o.ts } : { id: o.id, method: o.method, path: new URL(o.url, location.origin).pathname, at: o.ts })),
+  failedList: () => failed.map((o) => (o.kind === 'file' ? { file: o.name, path: '', at: o.at, error: o.error } : { method: o.method, path: new URL(o.url, location.origin).pathname, at: o.at, error: o.error })),
   /** Everything this person has, as one object: the server's copy (or this device's when offline) plus changes still waiting. */
   async exportData() {
     let saved = null, from = 'server';
     try { const t = await tokenProvider(); const r = await fetch('/api/state', { headers: { authorization: `Bearer ${t}` } }); if (r.ok) saved = await r.json(); } catch {}
     if (!saved) { saved = (await kv.get(key()))?.saved || null; from = 'this device'; }
     if (!saved) throw new Error('Nothing to export yet. Connect once and try again.');
-    return { app: 'Tutorial Tracker', exported_at: new Date().toISOString(), from, state: saved, waiting_changes: (queue || []).map((o) => ({ method: o.method, url: o.url, body: o.body, made_at: new Date(o.ts).toISOString() })) };
+    return { app: 'Tutorial Tracker', exported_at: new Date().toISOString(), from, state: saved, waiting_changes: (queue || []).map((o) => (o.kind === 'file' ? { file: o.name, path: o.path, made_at: new Date(o.ts).toISOString() } : { method: o.method, url: o.url, body: o.body, made_at: new Date(o.ts).toISOString() })) };
   },
   /** Re-download this device's copy from the server. Changes still waiting are lost unless `keep`. */
   async resetDevice(keep = true) {
