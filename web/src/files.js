@@ -3,6 +3,7 @@
 // one folder per person, short-lived signed links), so nothing large passes through the serverless function.
 import { api } from './api.js';
 import { getToken } from './auth.js';
+import { engine } from './engine.js';
 
 export const MAX_BYTES = 25 * 1024 * 1024;
 export const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
@@ -50,18 +51,22 @@ export async function upload(ticketId, file, hosted) {
   const { blob, mime, name } = await prepare(file);
   if (blob.size > MAX_BYTES) throw new Error(`${name} is too large (limit ${fmtSize(MAX_BYTES)}).`);
   if (!hosted) return { extras: (await api.uploadFile(ticketId, { name, mime, data: await toB64(blob) })).extras };
-  const cfg = await config();
-  const token = await getToken();
+  let cfg = null, token = null;
+  try { cfg = await config(); token = await getToken(); } catch { /* offline: handled below */ }
   const id = rnd();
-  const owner = uid(token) || await userId(cfg, token);
+  const owner = (token && uid(token)) || engine.userId() || (cfg && token && await userId(cfg, token));
   if (!owner) throw new Error('Please sign in again to upload files.');
   const path = `${owner}/${ticketId}/${id}`;
-  const r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/task-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${token}`, 'content-type': mime, 'x-upsert': 'false', 'cache-control': '3600' }, body: blob });
+  const entry = { i: id, n: name, m: mime, z: blob.size, k: 'sb', p: path };
+  const later = async () => { await engine.enqueueFile({ path, mime, name, blob }); return { file: entry, queued: true }; }; // no connection: keep it here, upload later
+  if (navigator.onLine === false || !cfg || !token) return later();
+  let r;
+  try { r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/task-files/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${token}`, 'content-type': mime, 'x-upsert': 'false', 'cache-control': '3600' }, body: blob }); } catch { return later(); }
   if (!r.ok) {
     const e = await r.json().catch(() => ({}));
     throw new Error(/bucket not found/i.test(e.message || e.error || '') ? 'File storage is not set up yet. Redeploy so the migration creates it.' : e.message || e.error || `Upload failed (${r.status})`);
   }
-  return { file: { i: id, n: name, m: mime, z: blob.size, k: 'sb', p: path } };
+  return { file: entry };
 }
 
 const urlCache = new Map();
@@ -70,13 +75,21 @@ export async function urlFor(f) {
   if (f.k !== 'sb') return `/api/files/${f.i}`;
   const hit = urlCache.get(f.p);
   if (hit && hit.exp > Date.now()) return hit.url;
+  const loc = await engine.localBlob(f.p).catch(() => null); // still waiting to upload, or a picture seen before
+  const fromDevice = () => { const u = URL.createObjectURL(loc.blob); urlCache.set(f.p, { url: u, exp: Date.now() + 10 * 60 * 1000 }); return u; };
+  if (loc?.pending) return fromDevice(); // not on the server yet
+  let j;
+  try {
+    const cfg = await config();
+    const token = await getToken();
+    const r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/sign/task-files/${f.p.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 3600 }) });
+    j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.signedURL) throw new Error('Could not open the file.');
+  } catch (e) { if (loc) return fromDevice(); throw e; } // offline: show the copy this device kept
   const cfg = await config();
-  const token = await getToken();
-  const r = await fetch(`${cfg.supabaseUrl}/storage/v1/object/sign/task-files/${f.p.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST', headers: { apikey: cfg.anonKey, authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ expiresIn: 3600 }) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.signedURL) throw new Error('Could not open the file.');
   const url = `${cfg.supabaseUrl}/storage/v1${j.signedURL}`;
   urlCache.set(f.p, { url, exp: Date.now() + 50 * 60 * 1000 });
+  if (isImage(f.m)) engine.cacheImage(f.p, url);
   return url;
 }
 

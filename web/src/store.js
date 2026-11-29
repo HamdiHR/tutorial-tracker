@@ -20,6 +20,8 @@ const run = async (mode, fn) => {
 export const kv = {
   get: (k) => run('readonly', (s) => s.get(k)),
   set: (k, v) => run('readwrite', (s) => s.put(v, k)),
+  /** Like set, but says whether it really was stored (quota/blocked storage = false). Use it for data that must not be lost silently. */
+  put: async (k, v) => { const db = await open(); if (!db) return false; return new Promise((res) => { try { const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).put(v, k); tx.oncomplete = () => res(true); tx.onerror = tx.onabort = () => res(false); } catch { res(false); } }); },
   del: (k) => run('readwrite', (s) => s.delete(k)),
   clear: () => run('readwrite', (s) => s.clear()),
 };

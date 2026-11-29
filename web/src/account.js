@@ -74,7 +74,7 @@ const LABELS = [
   [/^\/api\/steps\/\d+$/, 'Edit a step'], [/^\/api\/tickets\/[^/]+\/note$/, 'Task note'], [/^\/api\/tickets\/[^/]+\/status$/, 'Task status'],
   [/^\/api\/tickets\/[^/]+\/extras$/, 'Task details'], [/^\/api\/plan/, 'Timeline plan'], [/^\/api\/resume$/, 'Where you are'], [/^\/api\/views$/, 'Saved filters'], [/^\/api\/bulk/, 'Mark many steps'],
 ];
-const label = (o) => LABELS.find(([re]) => re.test(o.path))?.[1] || `${o.method} ${o.path}`;
+const label = (o) => (o.file ? `Upload file: ${o.file}` : LABELS.find(([re]) => re.test(o.path))?.[1] || `${o.method} ${o.path}`);
 const when = (ms) => (ms ? new Date(ms).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
 
 function syncCard(sec) {
