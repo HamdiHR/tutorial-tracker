@@ -115,11 +115,25 @@ function syncCard(sec) {
     await engine.resetDevice(keep);
     msg.textContent = 'This device now has a fresh copy.';
   });
+  const restoreInput = h('input', { type: 'file', accept: 'application/json,.json', hidden: true, onChange: async (e) => {
+    const file = e.target.files[0]; e.target.value = ''; if (!file) return;
+    await run(async () => {
+      let j; try { j = JSON.parse(await file.text()); } catch { throw new Error('This file is not a Tutorial Tracker backup.'); }
+      const st = j?.app === 'Tutorial Tracker' ? j.state : null;
+      if (!st || !Array.isArray(st.steps)) throw new Error('This file is not a Tutorial Tracker backup.');
+      if (navigator.onLine === false) throw new Error('You are offline. Connect first, then restore.');
+      if (engine.pending()) throw new Error('Changes are still waiting to upload. Press "Sync now" first.');
+      const made = j.exported_at ? new Date(j.exported_at).toLocaleString() : 'unknown date';
+      if (!confirm(`Restore your data from the backup made on ${made}?\n\nIt puts back ${st.steps.length} step records and ${st.tickets?.length || 0} task records. Anything in the file overwrites what is saved now for the same step or task. Anything not in the file is kept.`)) return;
+      const r = await api.restore(st);
+      msg.textContent = `Restored ${r.steps} steps and ${r.tickets} tasks${r.skipped ? ` (${r.skipped} skipped: not in this tutorial)` : ''}.`;
+    })();
+  } });
   window.addEventListener('tt-outbox', draw);
   draw();
   return sec('Sync and offline',
     h('p', { class: 'muted' }, 'Changes made without a connection are saved on this device and upload by themselves when you are back online.'),
     body,
-    h('div', { class: 'row gap wrap' }, h('button', { class: 'btn', onClick: syncNow }, 'Sync now'), h('button', { class: 'btn', onClick: exportNow }, 'Export my data (JSON)'), h('button', { class: 'btn', onClick: resetNow }, "Reset this device's copy")),
+    h('div', { class: 'row gap wrap' }, h('button', { class: 'btn', onClick: syncNow }, 'Sync now'), h('button', { class: 'btn', onClick: exportNow }, 'Export my data (JSON)'), h('button', { class: 'btn', onClick: () => restoreInput.click() }, 'Restore from a backup…'), restoreInput, h('button', { class: 'btn', onClick: resetNow }, "Reset this device's copy")),
     msg);
 }

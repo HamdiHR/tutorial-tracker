@@ -65,6 +65,18 @@ Open **Timeline** in the sidebar. The first time it asks: when sprint 1 starts, 
 
 XP: 10 per step, 50 per ticket, 250 per sprint, 10 per slide you fix, 5 per note or verified drift item. Ten badge families have Bronze/Silver/Gold(/Platinum/Diamond) tiers (steps, tickets, sprints, overall %, streak, steps in a day, fixes, notes, drift items, inbox zero), plus a 🏆 per completed sprint. Badges are never taken away if you reset progress later.
 
+## Using offline (hosted app)
+
+The hosted app keeps a full copy of your tutorial and progress on the device, so it works without a connection.
+
+- **Install it** (Chrome/Edge/Android: Install button; iPhone: Share, Add to Home Screen) and open it once online. It says "Ready to work offline" when the copy is saved.
+- **Offline you can** read everything, tick steps, change status, write notes, upload and view files. Changes wait on the device and are sent in order when you are back online. The top bar shows how many are waiting.
+- **Two devices edit the same thing?** The newest change wins. If two notes differ, the older text is kept as a "Conflict" copy so nothing is lost.
+- **Settings > Sync** shows what is waiting, lets you Sync now, Export a JSON backup, Restore from a backup, or Reset the device copy.
+- **Signing out** warns you if changes are still waiting; sign out only after they are sent.
+- **Limits:** a second tab of the same app works only while online; step title/body edits have no conflict copy; the JSON backup does not include file contents; images over 6 MB are not kept offline.
+- Each task has an **Activity** section listing ticks, notes and edits, including changes still waiting to upload.
+
 ## Updating the app itself
 
 Unzip the new version **over** your existing folder (keep your `data\` folder; the zip does not contain one). On first start it makes a backup, upgrades the database, and any ticket that was marked Done the old way gets all its steps ticked. Badges you had already earned appear silently, without a celebration.
@@ -139,4 +151,4 @@ Vercel + Supabase, email/password sign-in (invite-only), per-person data, first-
 - **Board**: grouping, saved views, WIP limits, collapsible columns, compact mode.
 - **0.39.2**: task links (`?t=`), comments per task, burndown chart on the timeline, `.ics` export (📅 button on the timeline).
 - **0.39.3**: save your own board filters (💾), timeline minimap, task dependencies (arrows on the roadmap, warning on conflicts), 🔮 What if… planner that previews a changed plan before you apply it.
-- **0.39.4** (v0.40 in progress): the hosted app is **installable** (Install button in Chrome/Edge/Android; Add to Home Screen on iPhone) and its shell opens offline. Data still needs a connection until the offline engine lands. A dropped connection no longer signs you out. Browser tests are in `test/e2e` (`npm run test:e2e`), CI in `.github/workflows/ci.yml`.
+- **0.39.4** (v0.40 in progress): the hosted app is **installable** (Install button in Chrome/Edge/Android; Add to Home Screen on iPhone) and its shell opens offline. A dropped connection no longer signs you out (offline use arrived in v0.40, see "Using offline"). Browser tests are in `test/e2e` (`npm run test:e2e`), CI in `.github/workflows/ci.yml`.

@@ -196,6 +196,30 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       if (!st?.profile) throw new HttpError(403, 'This account has not been invited.');
       return { status: 200, json: st };
     }
+    // Restore from a backup file made by "Export my data": the rows in the file overwrite the current ones. Only the person's own rows (their token),
+    // only steps that exist in the tutorial, activity history is not restored (it would double up).
+    if (p === '/api/restore' && method === 'POST') {
+      let info_restored;
+      const st = body?.state;
+      if (!st || !Array.isArray(st.steps) || !Array.isArray(st.tickets)) throw new HttpError(400, 'This file is not a Tutorial Tracker backup.');
+      if (st.steps.length > 20000 || st.tickets.length > 5000) throw new HttpError(400, 'This backup is too large.');
+      const cur = await rpc('tt_state', { p_days: 1 }, token);
+      if (!cur?.profile) throw new HttpError(403, 'This account has not been invited.');
+      const work = openWorking(contentPath);
+      let payload;
+      try {
+        const hasStep = work.db.prepare('SELECT 1 FROM steps WHERE ticket_id=? AND key=?'), hasTicket = work.db.prepare('SELECT 1 FROM tickets WHERE id=?');
+        const str = (v, n) => (typeof v === 'string' ? v.slice(0, n) : null);
+        const steps = st.steps.filter((x) => x && typeof x.t === 'string' && typeof x.k === 'string' && hasStep.get(x.t, x.k)).map((x) => ({ t: x.t, k: x.k, done: !!x.done, done_at: x.done ? str(x.done_at, 40) : null, note: str(x.note, 20000) ?? '', title: str(x.title, 500), body: str(x.body, 100000) }));
+        const tickets = st.tickets.filter((x) => x && typeof x.t === 'string' && hasTicket.get(x.t)).map((x) => ({ t: x.t, ov: str(x.ov, 20), note: str(x.note, 20000) ?? '' }));
+        const meta = {};
+        for (const [k, v] of Object.entries(st.meta && typeof st.meta === 'object' ? st.meta : {})) if (/^[A-Za-z0-9:_.-]{1,80}$/.test(k) && typeof v === 'string' && v.length <= 200_000) meta[k] = v;
+        payload = { steps: { set: steps, del: [] }, tickets: { set: tickets, del: [] }, meta: { set: meta, del: [] } };
+        info_restored = { steps: steps.length, tickets: tickets.length, skipped: st.steps.length - steps.length };
+      } finally { work.close(); }
+      await rpc('tt_apply', { p: payload }, token);
+      return { status: 200, json: { ok: true, ...info_restored } };
+    }
     if (p === '/api/info') return { status: 200, json: await withUser(token, false, (api) => ({ version, build, hosted: true, sprints: api('GET', '/api/overview', new URLSearchParams(), {}).sprints.map((s) => ({ id: s.id, title: s.title })) })) };
     if (/^\/api\/(import|export)/.test(p)) throw new HttpError(404, 'Not available in the hosted version.');
     if (!p.startsWith('/api/')) throw new HttpError(404, 'Not found');
