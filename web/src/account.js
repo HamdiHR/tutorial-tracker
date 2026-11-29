@@ -83,7 +83,7 @@ function syncCard(sec) {
   const draw = () => {
     const pend = engine.pendingList(), fails = engine.failedList(), conf = engine.conflictCount();
     const online = navigator.onLine !== false;
-    body.replaceChildren(
+    body.replaceChildren(...[
       h('p', {}, h('span', { class: 'chip' }, online ? 'online' : 'offline'), ' ', h('span', { class: 'muted' }, `Last synced: ${when(engine.lastSync())}`)),
       pend.length
         ? h('div', {}, h('p', {}, `${pend.length} change${pend.length > 1 ? 's' : ''} saved on this device, waiting to upload:`),
@@ -92,7 +92,7 @@ function syncCard(sec) {
       conf ? h('p', {}, `${conf} note${conf > 1 ? 's were' : ' was'} changed on two devices. Look for "Conflict copy" in your notes.`) : null,
       fails.length ? h('div', {}, h('p', {}, `${fails.length} change${fails.length > 1 ? 's' : ''} the server could not accept (this device now shows the server's version):`),
         h('div', { class: 'list' }, ...fails.map((o) => h('div', { class: 'row-link' }, h('span', { class: 'grow ell' }, label(o)), h('span', { class: 'muted small ell' }, o.error))))) : null,
-      (conf || fails.length) ? h('div', { class: 'row gap' }, h('button', { class: 'btn sm', onClick: () => engine.clearFailed() }, 'Dismiss')) : null);
+      (conf || fails.length) ? h('div', { class: 'row gap' }, h('button', { class: 'btn sm', onClick: () => engine.clearFailed() }, 'Dismiss')) : null].filter(Boolean));
   };
   const run = (fn) => async () => { msg.textContent = ''; try { await fn(); } catch (e) { msg.textContent = e.message; } draw(); };
   const syncNow = run(async () => {

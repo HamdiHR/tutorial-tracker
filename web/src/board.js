@@ -44,6 +44,8 @@ function openMenu(anchor, title, items, onPick) {
 
 export async function boardView(root) {
   S.keys = {};
+  const hop = (d) => { if (document.body.classList.contains('drawer-open')) return; const all = [...root.querySelectorAll('.bcard [data-act=open]')].filter((x) => x.offsetParent); if (!all.length) return; const i = all.indexOf(document.activeElement); const n = all[Math.max(0, Math.min(all.length - 1, i < 0 ? (d > 0 ? 0 : all.length - 1) : i + d))]; n.focus(); n.scrollIntoView({ block: 'nearest' }); };
+  S.keys = { j: () => hop(1), k: () => hop(-1) };
   S.activeTicket = null;
   document.title = 'Board — Tutorial Tracker';
   const [ov, planData, extras0, myViews0] = await Promise.all([refreshOverview(), api.plan(todayStr()).catch(() => ({ plan: null })), api.extras().catch(() => ({})), api.views().catch(() => [])]);

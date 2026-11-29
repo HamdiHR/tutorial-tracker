@@ -8,7 +8,7 @@ import { setUnlockHandler, api } from './api.js';
 import { startAuth, signOut } from './auth.js';
 import { handleUnlocked } from './fx.js';
 import { enter } from './motion.js';
-import { hasModal } from './modal.js';
+import { hasModal, openModal } from './modal.js';
 import { initPwa } from './pwa.js';
 import { engine } from './engine.js';
 
@@ -57,6 +57,12 @@ function typing(t) {
   return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
 }
 
+function openHelp() {
+  const rows = [['/  or  Ctrl K', 'Search'], ['?', 'This list'], ['j  k', 'Board: next / previous task'], ['Enter', 'Board: open the focused task'], ['Esc', 'Close the task or dialog'],
+    ['←  →', 'Task page: previous / next slide'], ['Space', 'Task page: mark slide done'], ['[  ]', 'Task page: previous / next task'], ['E  N', 'Task page: edit / notes']];
+  openModal(h('div', { class: 'pad' }, h('h2', {}, 'Keyboard shortcuts'), h('div', { class: 'list' }, ...rows.map(([k, d]) => h('div', { class: 'row-link' }, h('kbd', {}, k), h('span', { class: 'grow' }, ' ' + d))))), { label: 'Keyboard shortcuts' });
+}
+
 document.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
@@ -64,6 +70,8 @@ document.addEventListener('keydown', (e) => {
     return;
   }
   if (hasModal() || typing(e.target) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.key === '/') { e.preventDefault(); openSearch(); return; }
+  if (e.key === '?') { e.preventDefault(); openHelp(); return; }
   const fn = S.keys[e.key] || S.keys[e.key.toLowerCase()];
   if (fn) {
     e.preventDefault();
