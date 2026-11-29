@@ -71,3 +71,9 @@ export function pct(done, total) {
 export function bar(done, total, cls = '', from = 0) {
   return h('div', { class: 'bar ' + cls, role: 'progressbar', 'aria-valuenow': pct(done, total), 'aria-valuemin': 0, 'aria-valuemax': 100 }, h('i', { style: { width: pct(done, total) + '%', '--from': from + '%' } }));
 }
+
+// DOM's append/prepend/replaceChildren print "null"/"false" for those values. Skip them so optional children can be written as `cond ? node : null`.
+for (const m of ['append', 'prepend', 'replaceChildren']) {
+  const orig = Element.prototype[m];
+  Element.prototype[m] = function (...kids) { return orig.apply(this, kids.filter((k) => k != null && k !== false)); };
+}

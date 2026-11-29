@@ -17,6 +17,7 @@ const until = (p, fn, arg, ms = 30000) => p.waitForFunction(fn, arg, { timeout: 
 
   ok('chip hidden when everything is saved', await p.locator('#sync-chip').isHidden());
   await p.goto(U + '#/settings'); await p.waitForSelector('text=Sync and offline');
+  ok('no stray "null" text in the panel', !/null|undefined|false/.test(await p.locator('text=Sync and offline').locator('xpath=..').textContent()));
   ok('panel says nothing is waiting', (await p.locator('text=Nothing is waiting').count()) === 1);
 
   await ctx.setOffline(true);

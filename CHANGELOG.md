@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.43.0 (2026-11-29)
+
+### Features
+- keyboard shortcuts (j/k, /, ?), fix stray null text in the Sync card
+
 ## 0.42.0 (2026-11-29)
 
 ### Features
