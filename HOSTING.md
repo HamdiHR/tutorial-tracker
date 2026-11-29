@@ -41,3 +41,8 @@ The build also applies `hosted/sql/003_storage.sql` (private bucket `task-files`
 ## Tests
 
 `npm run test:hosted` needs `psql` and a local Postgres (`PGHOST/PGPORT/PGUSER`); it runs the SQL checks and the full hosted flow against a fake Supabase.
+
+
+## Environments (production and staging)
+
+See `ENVIRONMENTS.md`: the `staging` branch, the second Supabase project, the migration safety guard and the promotion steps.

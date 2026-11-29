@@ -599,3 +599,5 @@ body.drawer-open { overflow: hidden; }
 .pwa-bar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:.7rem;max-width:min(92vw,560px);padding:.6rem .8rem;border-radius:12px;background:var(--card,#161b26);border:1px solid var(--line,#2a3140);box-shadow:0 10px 30px rgba(0,0,0,.35);font-size:.92rem}
 .pwa-bar.off{border-color:#f5b042}
 @media (display-mode: standalone){#install-btn{display:none}}
+
+.env-tag { margin-left: 8px; font: 700 9.5px/1 var(--mono); letter-spacing: .08em; padding: 3px 6px; border-radius: 6px; color: #7c2d12; background: #fdba74; } .env-tag + .ver { margin-left: 8px; }
