@@ -34,7 +34,7 @@ Another port: `set PORT=5000` before `start.cmd`.
 
 ## Keyboard
 
-`←` `→` previous / next slide · `Space` mark slide done · `[` `]` previous / next ticket · `E` edit · `N` notes · `Ctrl K` or `/` search · `?` list of shortcuts · on the board `j` `k` move between tasks and `Enter` opens one · `Esc` close dialog · in the editor `Ctrl S` saves, `Tab` indents.
+`←` `→` previous / next slide · `Space` mark slide done · `[` `]` previous / next ticket · `E` edit · `N` notes · `Ctrl K` or `/` search · Timeline page: PNG, SVG or PDF export · `?` list of shortcuts · on the board `j` `k` move between tasks and `Enter` opens one · `Esc` close dialog · in the editor `Ctrl S` saves, `Tab` indents.
 
 ## How progress works
 

@@ -9,6 +9,7 @@ import { openDrawer } from './drawer.js';
 import { roadmap, agenda, calendar } from './roadmap.js';
 import { burndown } from './burndown.js';
 import { downloadIcs } from './ics.js';
+import { downloadSvg, downloadPng, printTimeline } from './timeline-export.js';
 
 const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
 const STATE = { done: ['Done', 'done'], ahead: ['Ahead', 'done'], 'on-track': ['On track', 'accent'], behind: ['Behind', 'doing'], overdue: ['Overdue', 'blocked'], upcoming: ['Upcoming', 'muted'] };
@@ -415,7 +416,7 @@ export async function timelineView(root) {
   };
 
   root.replaceChildren(h('div', { class: 'dash' },
-    h('div', { class: 'sec-head' }, h('h1', { class: 'page-title' }, 'Timeline'), h('div', { class: 'row gap' }, h('a', { class: 'btn', href: '#/board' }, '▦ Board'), h('button', { class: 'btn', onClick: edit }, '✎ Edit plan'), h('button', { class: 'btn', title: 'Preview a change without saving it', onClick: whatIf }, '🔮 What if…'), h('button', { class: 'btn', title: 'Download the schedule as a calendar file (.ics)', onClick: () => downloadIcs(sch) }, '📅 Export .ics'), h('button', { class: 'link', onClick: reset }, 'Remove plan'))),
+    h('div', { class: 'sec-head' }, h('h1', { class: 'page-title' }, 'Timeline'), h('div', { class: 'row gap' }, h('a', { class: 'btn', href: '#/board' }, '▦ Board'), h('button', { class: 'btn', onClick: edit }, '✎ Edit plan'), h('button', { class: 'btn', title: 'Preview a change without saving it', onClick: whatIf }, '🔮 What if…'), h('button', { class: 'btn', title: 'Download the schedule as a calendar file (.ics)', onClick: () => downloadIcs(sch) }, '📅 Export .ics'), h('button', { class: 'btn', title: 'Save the timeline as a picture', onClick: () => downloadPng(sch).then((o) => o || toast('Nothing to export yet.', ''), (e) => toast(e.message, 'err')) }, '🖼 PNG'), h('button', { class: 'btn', title: 'Save the timeline as a vector picture', onClick: () => downloadSvg(sch) || toast('Nothing to export yet.', '') }, 'SVG'), h('button', { class: 'btn', title: 'Opens the print dialog: choose "Save as PDF"', onClick: () => printTimeline(sch) || toast('Nothing to export yet.', '') }, '📄 PDF'), h('button', { class: 'link', onClick: reset }, 'Remove plan'))),
     h('section', { class: 'stats tl-stats' },
       tile('🏁', 'Planned finish', fmtDate(sch.plannedEnd, true), `${multi ? `team of ${sch.team.length} · ` : ''}${plural(sch.sprints.length, 'sprint')} · ${plural(sch.workDaysTotal, 'working day')} · ≈ ${plural(sch.weeks, 'week')}`),
       tile('📈', 'At your pace', allDone ? 'Finished 🎉' : sch.projectedEnd ? fmtDate(sch.projectedEnd, true) : 'Not enough data yet', allDone ? '' : sch.projectedEnd ? ((projDiff > 0 ? `${plural(projDiff, 'day')} later than planned` : projDiff < 0 ? `${plural(-projDiff, 'day')} earlier than planned` : 'right on plan') + (sch.forecast?.fast && sch.forecast?.slow && sch.forecast.fast !== sch.forecast.slow ? ` · range ${fmtDate(sch.forecast.fast)} – ${fmtDate(sch.forecast.slow)}` : '')) : 'needs a few working days of progress', projDiff > 0 ? 'late' : ''),
