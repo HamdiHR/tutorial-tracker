@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.41.0 (2026-11-29)
+
+### Other
+- v0.41 phase 5: offline files. Attach with no connection, upload in order later; viewed pictures stay visible offline
+- v0.40 phase 5: ask the browser to keep the device data
+
 ## 0.40.2 (2026-11-28)
 
 ### Other
