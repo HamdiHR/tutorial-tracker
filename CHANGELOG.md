@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.42.0 (2026-11-29)
+
+### Features
+- per-task activity feed and restore from backup, Using offline guide
+
+### Other
+- v0.40 phase 5: ask the browser to keep the device data
+
 ## 0.41.0 (2026-11-29)
 
 ### Other

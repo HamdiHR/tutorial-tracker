@@ -278,6 +278,10 @@ export function createApi(db, cfg) {
     return { __raw: true, body: fs.readFileSync(fp), type: isInline(meta.m) ? meta.m : 'application/octet-stream', filename: meta.n, inline: isInline(meta.m) };
   });
 
+  // Who did what on this task (newest first): ticks, edits, notes, resets.
+  on('GET', '/api/tickets/([^/]+)/activity', ({ p }) => ({
+    items: q(`SELECT a.id, a.ts, a.type, a.info, s.title AS step FROM activity a LEFT JOIN steps s ON s.id=a.step_id WHERE a.ticket_id=? ORDER BY a.id DESC LIMIT 60`).all(decodeURIComponent(p[0])),
+  }));
   on('GET', '/api/tickets/([^/]+)', ({ p }) => ticketDetail(decodeURIComponent(p[0])));
   on('PUT', '/api/tickets/([^/]+)/note', ({ p, body }) => {
     const id = decodeURIComponent(p[0]);

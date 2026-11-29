@@ -2,7 +2,7 @@
 // Online-first for now: the server stays the source of truth. Reads are answered here (instant, same results);
 // every write still goes to the server first and is then replayed here. If anything looks off, the engine drops
 // itself and the app keeps working through the server exactly as before. Kill switch: localStorage tt.engine = "off", or ?engine=off.
-const READS = /^\/api\/(overview|tickets\/[^/]+|tickets\/[^/]+\/extras|extras|steps\/\d+\/versions|search|drift|achievements|views|plan)$/;
+const READS = /^\/api\/(overview|tickets\/[^/]+|tickets\/[^/]+\/extras|tickets\/[^/]+\/activity|extras|steps\/\d+\/versions|search|drift|achievements|views|plan)$/;
 const REPLAYS = /^\/api\/(steps\/\d+(\/done|\/note|\/reset|\/upstream)?|tickets\/[^/]+\/(note|status|extras)|bulk|bulk\/undo|views|plan|plan\/manual|resume|drift\/\d+)$/;
 import { textHash } from '../../hosted/texthash.js';
 import { kv } from './store.js';

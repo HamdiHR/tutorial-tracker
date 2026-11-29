@@ -6,6 +6,7 @@ import { S, sprintName, shortId, STATUS_LABEL } from './state.js';
 import { todayStr, fmtDate, addDaysStr, parse } from './dates.js';
 import { avatar } from './ui.js';
 import * as files from './files.js';
+import { engine } from './engine.js';
 
 export const PRIORITY = ['None', 'Low', 'Medium', 'High'];
 export const PRESET_LABELS = ['Bug', 'Feature', 'Docs', 'Review', 'Needs Claude', 'Claude done'];
@@ -182,6 +183,24 @@ export async function openDrawer(ticketId, { onChange } = {}) {
       add);
   };
 
+  // activity feed (who did what, when; plus changes from this device still waiting to upload)
+  const actBox = h('details', { class: 'dr-act' });
+  const ACT = { done: 'Ticked', undone: 'Unticked', edit: 'Edited', note: 'Note saved', reset: 'Reset', import: 'Imported' };
+  const when = (ts) => { const t = Date.parse(String(ts).includes('T') ? ts : String(ts).replace(' ', 'T') + 'Z'); return Number.isNaN(t) ? '' : new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }); };
+  const paintActivity = async () => {
+    if (!actBox.isConnected && actBox._seen) { window.removeEventListener('tt-outbox', paintActivity); return; }
+    actBox._seen = actBox.isConnected;
+    if (!actBox.open) return;
+    let items = [];
+    try { items = (await api.activity(ticketId)).items || []; } catch (e) { actBox.replaceChildren(h('summary', {}, 'Activity'), h('p', { class: 'muted small' }, e.message)); return; }
+    const waiting = hosted ? engine.pendingList().filter((o) => (o.path || '').includes(`/tickets/${encodeURIComponent(ticketId)}/`)) : [];
+    actBox.replaceChildren(h('summary', {}, `Activity (${items.length + waiting.length})`),
+      ...waiting.map((o) => h('div', { class: 'row-link' }, h('span', { class: 'chip' }, 'waiting to upload'), h('span', { class: 'grow ell' }, o.path.split('/').pop()), h('span', { class: 'muted small' }, when(o.at)))),
+      ...(items.length ? items.map((a) => h('div', { class: 'row-link' }, h('span', { class: 'chip' }, ACT[a.type] || a.type), h('span', { class: 'grow ell', title: a.step || '' }, a.step || ''), h('span', { class: 'muted small' }, when(a.ts)))) : [h('p', { class: 'muted small' }, 'Nothing yet.')]));
+  };
+  actBox.append(h('summary', {}, 'Activity'));
+  actBox.addEventListener('toggle', paintActivity);
+  window.addEventListener('tt-outbox', paintActivity);
   // files
   const filesBox = h('div', { class: 'dr-files' });
   const fileInput = h('input', { type: 'file', multiple: true, hidden: true, onChange: (e) => { addFiles([...e.target.files]); e.target.value = ''; } });
@@ -317,6 +336,7 @@ export async function openDrawer(ticketId, { onChange } = {}) {
       sec('Files & images', filesBox),
       sec('Notes', noteTa, noteState),
       sec('Comments', cBox),
-      sec('Steps', stepsBox)));
+      sec('Steps', stepsBox),
+      sec('Activity', actBox)));
   paintHead(); paintWho(); paintDates(); paintPrio(); paintLabels(); paintBlocked(); paintSubs(); paintFiles(); paintComments(); paintDeps(); paintSteps();
 }
