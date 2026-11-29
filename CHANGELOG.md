@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.45.0 (2026-11-29)
+
+### Features
+- conflict copies for step body edits, tests for refused and expired-login uploads
+
 ## 0.44.0 (2026-11-29)
 
 ### Features

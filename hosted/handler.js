@@ -83,6 +83,9 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       const srv = srvSteps.get(`${st.t}|${st.k}`);
       const srvNote = srv?.note ?? '', srvMs = srv?.ua ? Date.parse(srv.ua) : 0;
       if (textHash(srvNote) !== b.n && st.note !== srvNote) { st.note = merge(st.note, srvNote, srvMs); n++; }
+      // step text: body gets a conflict copy like a note (only when both sides really have edited text), title: the newest wins
+      if (b.b !== undefined && srv?.body && st.body && textHash(srv.body) !== b.b && st.body !== srv.body) { st.body = merge(st.body, srv.body, srvMs); n++; }
+      if (b.h !== undefined && srv?.title && st.title && textHash(srv.title) !== b.h && st.title !== srv.title && mine < srvMs) st.title = srv.title;
       if (srv && srv.done !== b.d && st.done !== srv.done && mine < srvMs) { st.done = srv.done; st.done_at = srv.done_at; } // checkbox: the newest wins
     }
     const srvTickets = new Map((state.tickets || []).map((r) => [r.t, r]));

@@ -65,7 +65,7 @@ import { textHash } from './texthash.js';
 export function baseOf(before, d) {
   if (!d) return null;
   const base = { s: {}, t: {} };
-  for (const st of d.steps.set) { const b = before.steps.get(`${st.t}|${st.k}`); base.s[`${st.t}|${st.k}`] = { n: textHash(b?.note ?? ''), d: !!b?.done }; }
+  for (const st of d.steps.set) { const b = before.steps.get(`${st.t}|${st.k}`); base.s[`${st.t}|${st.k}`] = { n: textHash(b?.note ?? ''), d: !!b?.done, b: textHash(b?.body ?? ''), h: textHash(b?.title ?? '') }; }
   for (const t of d.tickets.set) { const b = before.tickets.get(t.t); base.t[t.t] = { n: textHash(b?.note ?? ''), o: b?.ov ?? null }; }
   return base;
 }
