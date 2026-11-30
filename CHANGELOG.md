@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.46.1 (2026-11-30)
+
+### Fixes
+- environment guard names the variable that points at the production project
+
 ## 0.46.0 (2026-11-29)
 
 ### Features

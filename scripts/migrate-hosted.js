@@ -24,7 +24,7 @@ try {
   await client.query('ALTER TABLE tt_instance ENABLE ROW LEVEL SECURITY'); // no policies: invisible to the public API
   const dbLabel = (await client.query(`SELECT value FROM tt_instance WHERE key = 'env'`)).rows[0]?.value ?? null;
   const hasData = !!(await client.query(`SELECT to_regclass('public.tt_profiles') AS t`)).rows[0].t && (await client.query('SELECT 1 FROM tt_profiles LIMIT 1')).rowCount > 0;
-  const urls = [dbUrl, env.POSTGRES_URL, env.POSTGRES_URL_NON_POOLING, env.SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_URL];
+  const urls = [['the database URL used by this build', dbUrl], ['POSTGRES_URL', env.POSTGRES_URL], ['POSTGRES_URL_NON_POOLING', env.POSTGRES_URL_NON_POOLING], ['SUPABASE_URL', env.SUPABASE_URL], ['NEXT_PUBLIC_SUPABASE_URL', env.NEXT_PUBLIC_SUPABASE_URL]].map(([name, value]) => ({ name, value }));
   const verdict = decide({ expected, dbLabel, hasData, urls, prodRef: env.PRODUCTION_PROJECT_REF });
   if (!verdict.ok) throw new Error(`REFUSED to migrate: ${verdict.reason}. Nothing was changed. See ENVIRONMENTS.md.`);
   if (verdict.label) await client.query(`INSERT INTO tt_instance (key, value) VALUES ('env', $1) ON CONFLICT (key) DO NOTHING`, [expected]);
