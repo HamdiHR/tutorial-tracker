@@ -80,3 +80,6 @@ Fix on a branch from `main`, pull request into `main`, then merge `main` into `s
 
 - **Code:** Vercel -> Deployments -> choose the previous good production deployment -> **Instant Rollback** (or Promote). This changes only the code, not the database.
 - **Database:** early migrations in this project are additive, so the older code keeps working with the newer database. Migrations that change existing tables get their own written rollback plan before they are promoted.
+
+## Vercel's Supabase connection can override your staging variables (learned the hard way)
+If a staging build is refused with "points at the production project" even though your Preview variables are correct, open the team's **Storage** (or Integrations) page, click the Supabase resource, then **Projects → tutorial-tracker → Configure**. Under **Environments** keep only Production and Development, and untick **Preview** under "Supabase Preview Branch". Otherwise the connection puts the production database into every Preview build, and the guard (rightly) refuses it.

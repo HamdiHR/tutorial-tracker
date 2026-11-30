@@ -20,10 +20,10 @@
     "perf": "node scripts/perf-baseline.cjs",
     "build:content": "node --disable-warning=ExperimentalWarning scripts/build-content.js",
     "build:engine": "node scripts/build-engine.cjs",
-    "build:hosted": "node scripts/migrate-hosted.js && node scripts/build.cjs && node --disable-warning=ExperimentalWarning scripts/build-content.js && node scripts/build-engine.cjs",
-    "test:hosted": "bash hosted/test/sql-test.sh && bash hosted/test/guard-test.sh && node --disable-warning=ExperimentalWarning --test test/hosted.test.js",
+    "build:hosted": "node scripts/migrate-hosted.js && node scripts/build.cjs && node --disable-warning=ExperimentalWarning scripts/build-content.js && node --disable-warning=ExperimentalWarning scripts/seed-builtin-pack.js && node scripts/build-engine.cjs",
+    "test:hosted": "bash hosted/test/sql-test.sh && bash hosted/test/parity-test.sh && bash hosted/test/guard-test.sh && node --disable-warning=ExperimentalWarning --test test/hosted.test.js",
     "test:e2e": "node test/e2e/run.cjs",
-    "test:all": "bash hosted/test/sql-test.sh && bash hosted/test/guard-test.sh && node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+    "test:all": "bash hosted/test/sql-test.sh && bash hosted/test/parity-test.sh && bash hosted/test/guard-test.sh && node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
   },
   "devDependencies": {
     "@sqlite.org/sqlite-wasm": "^3.54.1-build1",
