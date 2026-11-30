@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.46.2 (2026-11-30)
+
+### Fixes
+- refused migration shows each URL's user and host (never passwords)
+- guard test passes the database password (CI Postgres requires one)
+
 ## 0.46.1 (2026-11-30)
 
 ### Fixes
