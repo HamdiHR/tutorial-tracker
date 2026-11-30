@@ -26,7 +26,13 @@ try {
   const hasData = !!(await client.query(`SELECT to_regclass('public.tt_profiles') AS t`)).rows[0].t && (await client.query('SELECT 1 FROM tt_profiles LIMIT 1')).rowCount > 0;
   const urls = [['the database URL used by this build', dbUrl], ['POSTGRES_URL', env.POSTGRES_URL], ['POSTGRES_URL_NON_POOLING', env.POSTGRES_URL_NON_POOLING], ['SUPABASE_URL', env.SUPABASE_URL], ['NEXT_PUBLIC_SUPABASE_URL', env.NEXT_PUBLIC_SUPABASE_URL]].map(([name, value]) => ({ name, value }));
   const verdict = decide({ expected, dbLabel, hasData, urls, prodRef: env.PRODUCTION_PROJECT_REF });
-  if (!verdict.ok) throw new Error(`REFUSED to migrate: ${verdict.reason}. Nothing was changed. See ENVIRONMENTS.md.`);
+  if (!verdict.ok) {
+    // Say what each checked URL looks like WITHOUT the password (user + host are not secret), so a wrong variable can be found from the log.
+    const shape = (v) => { if (!v) return '(not set)'; try { const u = new URL(v); return `${u.protocol}//${u.username ? u.username + '@' : ''}${u.hostname}`; } catch { return '(not a valid URL)'; } };
+    const pr = String(env.PRODUCTION_PROJECT_REF || '');
+    console.error(`migrate: what this build sees (no passwords): PRODUCTION_PROJECT_REF has ${pr.length} characters and starts "${pr.slice(0, 4)}"; ` + urls.map((u) => `${u.name} = ${shape(u.value)}`).join('; '));
+    throw new Error(`REFUSED to migrate: ${verdict.reason}. Nothing was changed. See ENVIRONMENTS.md.`);
+  }
   if (verdict.label) await client.query(`INSERT INTO tt_instance (key, value) VALUES ('env', $1) ON CONFLICT (key) DO NOTHING`, [expected]);
   console.log(`migrate: environment guard ok (${expected}: ${verdict.reason})`);
   await client.query(fs.readFileSync(path.join(root, 'hosted/sql/001_init.sql'), 'utf8'));
