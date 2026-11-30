@@ -22,7 +22,9 @@ function envLabel(env = process.env) {
 function decide({ expected, dbLabel, hasData, urls = [], prodRef }) {
   if (!expected) return { ok: false, label: false, reason: 'cannot tell which environment this build is for (set APP_ENV to "production" or "staging")' };
   const ref = String(prodRef || '').trim().toLowerCase(); // the production Supabase project ref (it appears in the DB user, DB host and API URL)
-  if (expected === 'staging' && ref && urls.some((u) => String(u || '').toLowerCase().includes(ref))) return { ok: false, label: false, reason: 'this is a staging build but one of its database/API URLs points at the production project' };
+  // urls: plain strings, or {name, value} so the message can say WHICH variable is wrong (never the value)
+  const hits = ref ? urls.map((u, i) => (typeof u === 'string' ? { name: `URL #${i + 1}`, value: u } : u)).filter((u) => String(u.value || '').toLowerCase().includes(ref)).map((u) => u.name) : [];
+  if (expected === 'staging' && hits.length) return { ok: false, label: false, reason: `this is a staging build but ${hits.join(', ')} points at the production project (check that variable, and that PRODUCTION_PROJECT_REF holds the PRODUCTION project's ref, not the staging one)` };
   if (dbLabel) {
     if (dbLabel !== expected) return { ok: false, label: false, reason: `this database is labelled "${dbLabel}" but this build is for "${expected}"` };
     return { ok: true, label: false, reason: `database label matches (${expected})` };
