@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.48.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2a server: /api/t/<tutorial>/..., library list, content built from stored packs
+
 ## 0.47.0 (2026-11-30)
 
 ### Features
