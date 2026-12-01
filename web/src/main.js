@@ -11,6 +11,7 @@ import { enter } from './motion.js';
 import { hasModal, openModal } from './modal.js';
 import { initPwa } from './pwa.js';
 import { engine } from './engine.js';
+import { initTutorials, openTutorial, libraryView } from './tutorials.js';
 
 const root = $('#view');
 // Everything except the first screen loads on demand, so the first load stays small.
@@ -35,7 +36,14 @@ async function route() {
   document.body.classList.remove('nav-open', 'drawer-open');
   root.classList.remove('with-drawer');
   const parts = (location.hash.slice(1) || '/').split('/').filter(Boolean).map(decodeURIComponent);
+  if (parts[0] === 'open') { // #/open/<slug>: switch tutorial, then go to its dashboard
+    const t = (S.library || []).find((x) => x.slug === parts[1]);
+    if (t) openTutorial(t);
+    location.hash = '#/';
+    return;
+  }
   const [view, a, b] = parts;
+  if (view === 'library') { renderSidebar(); await libraryView(root); window.scrollTo({ top: 0 }); return; }
   const ovP = beginNavigation();
   try {
     if (!S.overview) await ovP; // first load only: the sidebar and views need the data
@@ -116,6 +124,7 @@ async function boot() {
       S.me = await api.me().catch(() => S.me);
       try { localStorage.setItem('tt.me', JSON.stringify(S.me)); } catch {}
     }
+    await initTutorials();
     const who = h('button', { class: 'btn sm', title: S.me.email, onClick: () => { location.hash = '#/settings'; } }, 'Account');
     $('#topbar').insertBefore(who, $('#theme-btn'));
   }
