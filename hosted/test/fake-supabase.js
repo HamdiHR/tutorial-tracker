@@ -28,6 +28,7 @@ export function startFake() {
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
       const out = (status, obj) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+      const rpcOut = (f) => { try { return out(200, f()); } catch (e) { const t = String(e.stderr || e.message); return out(/not following|insufficient_privilege|42501/.test(t) ? 403 : 400, { message: t.slice(0, 200) }); } };
       try {
         const u = new URL(req.url, 'http://x');
         // Storage emulation: private bucket, owner-only paths (the real RLS is tested in sql-checks.sql).
@@ -78,9 +79,13 @@ export function startFake() {
           const m = /^test\.([0-9a-f-]{36})\./.exec(bearer);
           if (!m) return out(401, { message: 'JWT invalid' });
           const fn = u.pathname.split('/').pop();
-          if (fn === 'tt_state') return out(200, JSON.parse(asUser(m[1], `SELECT public.tt_state(${Number(body.p_days) | 0});`)));
-          if (fn === 'tt_apply') return out(200, JSON.parse(asUser(m[1], `SELECT public.tt_apply(:'a'::jsonb);`, { a: JSON.stringify(body.p) })));
-          if (fn === 'tt_apply_v2') return out(200, JSON.parse(asUser(m[1], `SELECT public.tt_apply_v2(:'a'::jsonb, :'o'::uuid);`, { a: JSON.stringify(body.p), o: String(body.p_op) })));
+          const tut = body.p_tutorial ? String(body.p_tutorial) : null;
+          if (tut && !/^[0-9a-f-]{36}$/i.test(tut)) return out(400, { message: 'bad tutorial' });
+          if (fn === 'tt_state') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_state(${Number(body.p_days) | 0}, '${tut}'::uuid);` : `SELECT public.tt_state(${Number(body.p_days) | 0});`)));
+          if (fn === 'tt_library') return rpcOut(() => JSON.parse(asUser(m[1], 'SELECT public.tt_library();')));
+          if (fn === 'tt_get_pack') return rpcOut(() => { const r = asUser(m[1], `SELECT public.tt_get_pack('${tut || body.p_tutorial}'::uuid);`); return r ? JSON.parse(r) : null; });
+          if (fn === 'tt_apply') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_apply(:'a'::jsonb, '${tut}'::uuid);` : `SELECT public.tt_apply(:'a'::jsonb);`, { a: JSON.stringify(body.p) })));
+          if (fn === 'tt_apply_v2') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_apply_v2(:'a'::jsonb, :'o'::uuid, '${tut}'::uuid);` : `SELECT public.tt_apply_v2(:'a'::jsonb, :'o'::uuid);`, { a: JSON.stringify(body.p), o: String(body.p_op) })));
           return out(404, {});
         }
         if (u.pathname.startsWith('/rest/v1/')) {
