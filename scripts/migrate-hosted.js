@@ -4,6 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+const { envLabel, decide } = createRequire(import.meta.url)('./env-guard.cjs');
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const env = process.env;
@@ -12,9 +14,21 @@ const dbUrl = env.POSTGRES_URL_NON_POOLING || env.POSTGRES_URL;
 if (!dbUrl) { console.log('migrate: no database URL in the environment, skipped'); process.exit(0); }
 
 const { default: pg } = await import('pg');
-const client = new pg.Client({ connectionString: dbUrl.replace(/\?.*$/, ''), ssl: { rejectUnauthorized: false } });
+const client = new pg.Client({ connectionString: dbUrl.replace(/\?.*$/, ''), ssl: /@(localhost|127\.0\.0\.1)[:/]/.test(dbUrl) ? false : { rejectUnauthorized: false } });
 try {
   await client.connect();
+  // ---- environment guard: never migrate a database that belongs to another environment (see scripts/env-guard.cjs, ENVIRONMENTS.md)
+  const { label: expected, error } = envLabel(env);
+  if (error) throw new Error(error);
+  await client.query(`CREATE TABLE IF NOT EXISTS tt_instance (key text PRIMARY KEY, value text NOT NULL, set_at timestamptz NOT NULL DEFAULT now())`);
+  await client.query('ALTER TABLE tt_instance ENABLE ROW LEVEL SECURITY'); // no policies: invisible to the public API
+  const dbLabel = (await client.query(`SELECT value FROM tt_instance WHERE key = 'env'`)).rows[0]?.value ?? null;
+  const hasData = !!(await client.query(`SELECT to_regclass('public.tt_profiles') AS t`)).rows[0].t && (await client.query('SELECT 1 FROM tt_profiles LIMIT 1')).rowCount > 0;
+  const urls = [dbUrl, env.POSTGRES_URL, env.POSTGRES_URL_NON_POOLING, env.SUPABASE_URL, env.NEXT_PUBLIC_SUPABASE_URL];
+  const verdict = decide({ expected, dbLabel, hasData, urls, prodRef: env.PRODUCTION_PROJECT_REF });
+  if (!verdict.ok) throw new Error(`REFUSED to migrate: ${verdict.reason}. Nothing was changed. See ENVIRONMENTS.md.`);
+  if (verdict.label) await client.query(`INSERT INTO tt_instance (key, value) VALUES ('env', $1) ON CONFLICT (key) DO NOTHING`, [expected]);
+  console.log(`migrate: environment guard ok (${expected}: ${verdict.reason})`);
   await client.query(fs.readFileSync(path.join(root, 'hosted/sql/001_init.sql'), 'utf8'));
   console.log('migrate: schema applied');
   await client.query(fs.readFileSync(path.join(root, 'hosted/sql/004_sync.sql'), 'utf8'));

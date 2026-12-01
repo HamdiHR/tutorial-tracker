@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.46.0 (2026-11-29)
+
+### Features
+- staging environment, migration safety guard, STAGING tag, environments guide
+
 ## 0.45.0 (2026-11-29)
 
 ### Features
