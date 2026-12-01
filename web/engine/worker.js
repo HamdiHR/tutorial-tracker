@@ -7,20 +7,27 @@
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 import { wrapDb } from './shims/node-sqlite.js';
 import { createApi } from '../../server/api.js';
-import { hydrate, extract, diff, baseOf } from '../../hosted/state.js';
+import { hydrate, extract, diff, baseOf, fillFromPack } from '../../hosted/state.js';
 
 const now = () => performance.now();
 let db = null, api = null, before = null, sqlite3m = null, ctx = null;
 
-async function init({ state, contentUrl, wasmUrl, version }) {
+let contentBytes = null; // tutorial #1: the shipped content file, fetched once per worker
+/** A fresh content database: tutorial #1 from the shipped file, any other tutorial built from its pack. */
+async function contentDb(sqlite3) {
+  if (ctx.pack) { const odb = new sqlite3.oo1.DB(':memory:'); const d = wrapDb(sqlite3, odb); fillFromPack(d, ctx.pack); return { odb, db: d }; }
+  contentBytes ||= new Uint8Array(await (await fetch(ctx.contentUrl)).arrayBuffer());
+  const odb = new sqlite3.oo1.DB(':memory:');
+  const p = sqlite3.wasm.allocFromTypedArray(contentBytes);
+  odb.checkRc(sqlite3.capi.sqlite3_deserialize(odb.pointer, 'main', p, contentBytes.length, contentBytes.length, sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE));
+  return { odb, db: wrapDb(sqlite3, odb) };
+}
+
+async function init({ state, contentUrl, pack, wasmUrl, version }) {
   const t = {}; let t0 = now();
   const sqlite3 = await sqlite3InitModule({ locateFile: (f) => (f.endsWith('.wasm') ? wasmUrl : f) }); t.wasm = now() - t0; t0 = now();
-  const bytes = new Uint8Array(await (await fetch(contentUrl)).arrayBuffer()); t.fetch = now() - t0; t0 = now();
-  sqlite3m = sqlite3; ctx = { contentUrl };
-  const odb = new sqlite3.oo1.DB(':memory:');
-  const p = sqlite3.wasm.allocFromTypedArray(bytes);
-  odb.checkRc(sqlite3.capi.sqlite3_deserialize(odb.pointer, 'main', p, bytes.length, bytes.length, sqlite3.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3.capi.SQLITE_DESERIALIZE_RESIZEABLE));
-  db = wrapDb(sqlite3, odb); t.load = now() - t0; t0 = now();
+  sqlite3m = sqlite3; ctx = { contentUrl, pack: pack || null };
+  db = (await contentDb(sqlite3)).db; t.load = now() - t0; t0 = now();
   hydrate(db, state || {}); t.hydrate = now() - t0; t0 = now();
   api = createApi(db, { version: version || 'dev', hosted: true, dataDir: '', dbPath: '', contentDir: '', exportDir: '' });
   before = extract(db); t.extract = now() - t0;
@@ -39,12 +46,9 @@ function call({ method, path, query, body }) {
 // Is the server's copy of this person's data the same as what this engine holds? (Used to notice changes made on another device.)
 // The server state goes through the same hydrate + extract as ours, so the comparison is exact.
 async function same({ state }) {
-  const bytes = new Uint8Array(await (await fetch(ctx.contentUrl)).arrayBuffer());
-  const odb = new sqlite3m.oo1.DB(':memory:');
+  const { odb, db: tmp } = await contentDb(sqlite3m);
   try {
-    const p = sqlite3m.wasm.allocFromTypedArray(bytes);
-    odb.checkRc(sqlite3m.capi.sqlite3_deserialize(odb.pointer, 'main', p, bytes.length, bytes.length, sqlite3m.capi.SQLITE_DESERIALIZE_FREEONCLOSE | sqlite3m.capi.SQLITE_DESERIALIZE_RESIZEABLE));
-    const tmp = wrapDb(sqlite3m, odb); hydrate(tmp, state || {});
+    hydrate(tmp, state || {});
     const a = extract(tmp), b = extract(db);
     const fp = (x) => JSON.stringify(['steps', 'tickets', 'meta', 'badges'].map((k) => [...x[k].entries()].sort((m, n) => (m[0] < n[0] ? -1 : 1))));
     return { same: fp(a) === fp(b) };

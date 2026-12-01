@@ -8,6 +8,16 @@ import { textHash } from '../../hosted/texthash.js';
 import { kv } from './store.js';
 const MAX_STARTS = 3; // per page load, so a broken engine cannot loop
 
+// The tutorial this engine is loaded with: null = tutorial #1 (shipped content file, original routes), else a tutorial id (content built from its pack).
+let tutorial = null;
+try { tutorial = localStorage.getItem('tt.active') || null; } catch {}
+const TUT = /^\/api\/t\/([0-9a-f-]{36})(\/.*)?$/i;
+/** Split an app URL into the tutorial it belongs to and the plain engine path (/api/overview, ...). */
+const split = (url) => { const u = new URL(url, location.origin); const m = TUT.exec(u.pathname); return { tut: m ? m[1].toLowerCase() : null, u, path: m ? '/api' + (m[2] || '/') : u.pathname }; };
+const mine = (url) => (split(url).tut || null) === tutorial; // is this request for the tutorial the engine holds?
+const stateUrl = () => (tutorial ? `/api/t/${tutorial}/state` : '/api/state');
+const packUrl = () => `/api/t/${tutorial}/pack`;
+
 let state = 'idle'; // idle | loading | ready | off
 let worker = null, starts = 0, writeSeq = 0, nextId = 0, tokenProvider = null, userId = null, source = null, startP = null, snapTimer = null;
 // Only one tab per person owns the engine and the outbox (Web Locks); other tabs use the server directly and take over if the owner closes.
@@ -32,7 +42,8 @@ function stop(next = 'idle') {
   pending.clear();
 }
 
-const key = () => 'state:' + userId;
+const key = () => 'state:' + userId + (tutorial ? ':' + tutorial : '');
+const pkey = () => 'pack:' + userId + ':' + tutorial;
 const okey = () => 'outbox:' + userId, fkey = () => 'failed:' + userId, ckey = () => 'conflicts:' + userId;
 const notify = () => { try { window.dispatchEvent(new CustomEvent('tt-outbox', { detail: { pending: queue?.length || 0, failed: failed.length, conflicts } })); } catch {} };
 async function loadQueue() {
@@ -41,7 +52,7 @@ async function loadQueue() {
   notify();
 }
 const saveQueue = () => kv.set(okey(), queue);
-const REPLAY_PATH = (url) => REPLAYS.test(new URL(url, location.origin).pathname);
+const REPLAY_PATH = (url) => REPLAYS.test(split(url).path);
 // Clock correction: every server answer tells us the server's time; the difference to this device's clock dates offline changes.
 let lastSync = 0;
 try { lastSync = Number(localStorage.getItem('tt.lastsync')) || 0; } catch {}
@@ -106,20 +117,33 @@ function flush() {
   })().finally(() => { flushing = null; }));
 }
 // Where the saved state comes from: the server (normal), or this device's copy when the server cannot be reached.
+/** The tutorial's content (not tutorial #1): from the server, remembered on this device; offline it comes from the device. */
+async function loadPackFor(t) {
+  try {
+    const r = await fetch(packUrl(), { headers: { authorization: `Bearer ${t}` } });
+    if (r.ok) { const got = await r.json(); if (userId) kv.set(pkey(), got); return got; }
+    if (r.status === 401 || r.status === 403) throw Object.assign(new Error('state ' + r.status), { fatal: true });
+  } catch (e) { if (e.fatal) throw e; }
+  const got = userId ? await kv.get(pkey()) : undefined;
+  if (!got?.pack) throw netErr();
+  return got;
+}
 async function loadState() {
   let net = null;
   try {
     const t = await tokenProvider();
     if (!t) throw new Error('no session');
-    const r = await fetch('/api/state', { headers: { authorization: `Bearer ${t}` } });
-    if (r.ok) { const saved = await r.json(); source = 'server'; touchSync(); if (userId) kv.set(key(), { saved, at: Date.now() }); return saved; }
+    const r = await fetch(stateUrl(), { headers: { authorization: `Bearer ${t}` } });
+    if (r.ok) { const saved = await r.json(); const got = tutorial ? await loadPackFor(t) : null; source = 'server'; touchSync(); if (userId) kv.set(key(), { saved, at: Date.now() }); return { saved, pack: got?.pack || null }; }
     if (r.status === 401 || r.status === 403) { if (userId) kv.del(key()); throw new Error('state ' + r.status); } // not allowed: no device copy either
     net = new Error('state ' + r.status); // 5xx (for example the database is paused): the device copy may be used
   } catch (e) { if (e.message && /^state 40[13]$/.test(e.message)) throw e; net = e; }
   const copy = userId ? await kv.get(key()) : undefined;
   if (!copy?.saved) throw net;
+  const got = tutorial ? await kv.get(pkey()) : null;
+  if (tutorial && !got?.pack) throw net;
   source = 'device';
-  return copy.saved;
+  return { saved: copy.saved, pack: got?.pack || null };
 }
 
 function start() {
@@ -134,15 +158,15 @@ async function run1() {
   const seq = writeSeq;
   try {
     await queueReady;
-    const saved = await loadState();
+    const { saved, pack } = await loadState();
     const w = new Worker('/engine/worker.js', { type: 'module' });
     w.onmessage = (e) => { const p = pending.get(e.data.id); if (p) { pending.delete(e.data.id); e.data.ok ? p.resolve(e.data) : p.reject(Object.assign(new Error(e.data.error), { status: e.data.status })); } };
     w.onerror = () => stop('idle');
     worker = w;
-    await post({ type: 'init', state: saved, contentUrl: '/engine/content.db', wasmUrl: '/engine/sqlite3.wasm', version: 'web' });
+    await post({ type: 'init', state: saved, pack, contentUrl: '/engine/content.db', wasmUrl: '/engine/sqlite3.wasm', version: 'web' });
     if (seq !== writeSeq) { stop('idle'); return run1(); } // something was saved while loading: the loaded copy is stale
     // rebase: the loaded copy does not know about changes still waiting to upload, so apply them on top (like git rebase)
-    for (const op of queue || []) { if (op.kind === 'file') continue; const u = new URL(op.url, location.origin); try { await post({ type: 'call', method: op.method, path: u.pathname, query: Object.fromEntries(u.searchParams), body: op.body }); } catch {} }
+    for (const op of queue || []) { if (op.kind === 'file' || !mine(op.url)) continue; const { u, path } = split(op.url); try { await post({ type: 'call', method: op.method, path, query: Object.fromEntries(u.searchParams), body: op.body }); } catch {} }
     state = 'ready';
     try { navigator.storage?.persist?.(); } catch {} // ask the browser not to clear this device's copy (and waiting changes) when space runs low
     if (queue?.length && navigator.onLine !== false) flush();
@@ -178,7 +202,7 @@ function snapshotSoon() {
   clearTimeout(snapTimer);
   snapTimer = setTimeout(async () => {
     snapTimer = null;
-    try { const t = await tokenProvider(); if (!t) return; const r = await fetch('/api/state', { headers: { authorization: `Bearer ${t}` } }); if (r.ok) kv.set(key(), { saved: await r.json(), at: Date.now() }); } catch {}
+    try { const t = await tokenProvider(); if (!t) return; const k = key(); const r = await fetch(stateUrl(), { headers: { authorization: `Bearer ${t}` } }); if (r.ok) kv.set(k, { saved: await r.json(), at: Date.now() }); } catch {}
   }, 2500);
 }
 
@@ -191,6 +215,15 @@ export const engine = {
     return (attachP = first.then((lead) => (lead ? start() : undefined))); // resolves when the first start attempt is over
   },
   userId: () => userId,
+  tutorial: () => tutorial,
+  /** Open another tutorial: the engine reloads from that tutorial's device copy / server state. Waiting changes (any tutorial) stay in the one outbox. */
+  setTutorial(id) {
+    id = id || null;
+    if (id === tutorial) return;
+    tutorial = id; lastPullFp = ''; lastPullSeq = -1; clearTimeout(snapTimer); snapTimer = null;
+    starts = 0; source = null; stop('idle');
+    if (isLeader) start();
+  },
   role: () => (isLeader ? 'leader' : 'follower'),
   /** Changes waiting in ANY tab of this browser (the outbox is shared storage): used before sign-out. */
   async pendingAny() { return Math.max(queue?.length || 0, ((await kv.get(okey())) || []).length); },
@@ -201,10 +234,10 @@ export const engine = {
   source: () => source,
   /** Answer a GET locally, or return undefined when the server should answer. */
   async read(url) {
-    if (state !== 'ready') return undefined;
-    const u = new URL(url, location.origin);
-    if (!READS.test(u.pathname)) return undefined;
-    try { return (await post({ type: 'call', method: 'GET', path: u.pathname, query: Object.fromEntries(u.searchParams) })).result; }
+    if (state !== 'ready' || !mine(url)) return undefined;
+    const { u, path } = split(url);
+    if (!READS.test(path)) return undefined;
+    try { return (await post({ type: 'call', method: 'GET', path, query: Object.fromEntries(u.searchParams) })).result; }
     catch { return undefined; } // any doubt: the server answers
   },
   /** After a write succeeded on the server: apply it here too, or reload from the server if it cannot be applied. */
@@ -213,22 +246,23 @@ export const engine = {
     if (!isLeader) { try { bc?.postMessage('wrote'); } catch {} return; }
     if (state === 'off' || state === 'idle') return;
     if (state === 'loading') return; // the loading copy notices writeSeq and restarts
-    const u = new URL(url, location.origin);
-    if (!REPLAYS.test(u.pathname)) return this.invalidate();
-    post({ type: 'call', method, path: u.pathname, query: Object.fromEntries(u.searchParams), body }).catch(() => this.invalidate());
+    if (!mine(url)) return; // written in a tutorial this engine does not hold: it will load that tutorial's state when opened
+    const { u, path } = split(url);
+    if (!REPLAYS.test(path)) return this.invalidate();
+    post({ type: 'call', method, path, query: Object.fromEntries(u.searchParams), body }).catch(() => this.invalidate());
   },
   /** True when changes made on this device are still waiting to upload (new changes must line up behind them). */
   hasPending: () => !!queue?.length,
   pending: () => queue?.length || 0,
   failedCount: () => failed.length,
   /** Can a change be saved on this device while the server cannot be reached? */
-  canQueue: (method, url) => state === 'ready' && !!userId && REPLAY_PATH(url),
+  canQueue: (method, url) => state === 'ready' && !!userId && mine(url) && REPLAY_PATH(url),
   /** Save a change on this device and line it up for upload. Resolves with the same answer the server would give. */
   async enqueue(opId, method, url, body) {
     await queueReady;
     if (!this.canQueue(method, url)) throw netErr();
-    const u = new URL(url, location.origin);
-    const r = await post({ type: 'call', method, path: u.pathname, query: Object.fromEntries(u.searchParams), body }); // the local engine validates it like the server (a refusal throws here, nothing is queued)
+    const { u, path } = split(url);
+    const r = await post({ type: 'call', method, path, query: Object.fromEntries(u.searchParams), body }); // the local engine validates it like the server (a refusal throws here, nothing is queued)
     queue.push({ id: opId, method, url, body, base: r.base || null, ts: Date.now() + clockOffset }); // dated by the corrected clock
     await saveQueue(); notify();
     if (navigator.onLine !== false) flush();
@@ -280,7 +314,7 @@ export const engine = {
   /** Everything this person has, as one object: the server's copy (or this device's when offline) plus changes still waiting. */
   async exportData() {
     let saved = null, from = 'server';
-    try { const t = await tokenProvider(); const r = await fetch('/api/state', { headers: { authorization: `Bearer ${t}` } }); if (r.ok) saved = await r.json(); } catch {}
+    try { const t = await tokenProvider(); const r = await fetch(stateUrl(), { headers: { authorization: `Bearer ${t}` } }); if (r.ok) saved = await r.json(); } catch {}
     if (!saved) { saved = (await kv.get(key()))?.saved || null; from = 'this device'; }
     if (!saved) throw new Error('Nothing to export yet. Connect once and try again.');
     return { app: 'Tutorial Tracker', exported_at: new Date().toISOString(), from, state: saved, waiting_changes: (queue || []).map((o) => (o.kind === 'file' ? { file: o.name, path: o.path, made_at: new Date(o.ts).toISOString() } : { method: o.method, url: o.url, body: o.body, made_at: new Date(o.ts).toISOString() })) };
@@ -303,7 +337,7 @@ export const engine = {
     pulling = true; const seq = writeSeq;
     try {
       const t = await tokenProvider(); if (!t) return 'skipped';
-      const r = await fetch('/api/state', { headers: { authorization: `Bearer ${t}` } });
+      const r = await fetch(stateUrl(), { headers: { authorization: `Bearer ${t}` } });
       if (!r.ok) return 'skipped';
       const saved = await r.json();
       const fp = textHash(JSON.stringify([saved.steps, saved.tickets, saved.meta, saved.badges]));
@@ -311,6 +345,7 @@ export const engine = {
       const res = await post({ type: 'same', state: saved });
       if (seq !== writeSeq || queue?.length) return 'skipped'; // we wrote while comparing: try again later
       lastPullFp = fp; lastPullSeq = seq;
+      if (seq !== writeSeq) return 'skipped';
       kv.set(key(), { saved, at: Date.now() }); touchSync();
       if (res.same) return 'same';
       starts = 0; stop('idle'); await start();

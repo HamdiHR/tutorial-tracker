@@ -3,12 +3,13 @@ import { h, bar } from './dom.js';
 import { S, ls } from './state.js';
 import { api, setTutorial } from './api.js';
 
-const KEY = 'tt.active';
+const KEY = 'tt.active', LIB = 'tt.lib';
 
 /** Load the list and re-open the tutorial that was open last time (tutorial #1 when unknown). */
 export async function initTutorials() {
   S.library = [];
-  try { S.library = (await api.library()).tutorials || []; } catch { /* offline: tutorial #1 only */ }
+  try { S.library = (await api.library()).tutorials || []; try { localStorage.setItem(LIB, JSON.stringify(S.library)); } catch {} }
+  catch { try { S.library = JSON.parse(localStorage.getItem(LIB) || '[]'); } catch { S.library = []; } } // offline: the list seen last time
   const want = ls(KEY);
   const hit = want && S.library.find((t) => t.id === want && !t.builtin);
   setTutorial(hit ? hit.id : null);

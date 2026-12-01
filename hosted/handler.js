@@ -241,6 +241,12 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       if (!st?.profile) throw new HttpError(403, 'This account has not been invited.');
       return { status: 200, json: st };
     }
+    // The content of one tutorial I follow (the version I pinned), for the in-browser engine. Immutable per version, so the browser keeps it.
+    if (p === '/api/pack' && method === 'GET' && tutorialId) {
+      const got = await rpc('tt_get_pack', { p_tutorial: tutorialId }, token);
+      if (!got?.pack) throw new HttpError(404, 'This tutorial has no content yet.');
+      return { status: 200, json: got };
+    }
     // Restore from a backup file made by "Export my data": the rows in the file overwrite the current ones. Only the person's own rows (their token),
     // only steps that exist in the tutorial, activity history is not restored (it would double up).
     if (p === '/api/restore' && method === 'POST') {
