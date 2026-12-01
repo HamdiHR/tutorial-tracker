@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.49.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2b: Library, tutorial switcher and per-tutorial client API (other tutorials work online)
+
 ## 0.48.0 (2026-12-01)
 
 ### Features
