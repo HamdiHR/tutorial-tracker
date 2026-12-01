@@ -10,15 +10,15 @@ const authHeaders = async () => {
 /** Every mutation answers with the badges it just unlocked; one handler celebrates them. */
 export const setUnlockHandler = (fn) => (onUnlocked = fn);
 
-// The tutorial the person is working in (hosted app). null = tutorial #1, which keeps the original unscoped routes and the offline engine.
+// The tutorial the person is working in (hosted app). null = tutorial #1, which keeps the original unscoped routes.
 let tutorialId = null;
-export const setTutorial = (id) => { tutorialId = id || null; };
+export const setTutorial = (id) => { tutorialId = id || null; engine.setTutorial(tutorialId); };
 export const activeTutorialId = () => tutorialId;
 const ACCOUNT = /^\/api\/(me|onboarding|admin|config|health|tutorials|t)(\/|$|\?)/;
 const scope = (url) => (tutorialId && tokenProvider && url.startsWith('/api/') && !ACCOUNT.test(url) ? `/api/t/${tutorialId}${url.slice(4)}` : url);
 
 async function req(method, url, body) {
-  if (tutorialId && tokenProvider) return otherReq(method, scope(url), body);
+  url = scope(url); // every tutorial except #1 has its own routes; the engine (device copy, outbox) follows the open tutorial
   if (tokenProvider && method === 'GET') { const local = await engine.read(url); if (local !== undefined) return local; } // hosted: answered by the local engine when it is ready
   if (!tokenProvider || method === 'GET') return serverReq(method, url, body);
   // Hosted writes carry an operation id, so a retry (after a dropped connection) is applied at most once.
@@ -29,10 +29,6 @@ async function req(method, url, body) {
   catch (e) { if (e.network && engine.canQueue(method, url)) return queued(op, method, url, body); throw e; } // offline: save on this device, upload later
   engine.wrote(method, url, body);
   return data;
-}
-// Other tutorials work online for now: no offline engine or outbox yet (phase 2c), so a write needs the connection.
-async function otherReq(method, url, body) {
-  return serverReq(method, url, body, method === 'GET' ? undefined : crypto.randomUUID());
 }
 async function queued(op, method, url, body) {
   const data = await engine.enqueue(op, method, url, body);

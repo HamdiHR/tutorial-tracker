@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.50.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2c: per-tutorial offline (device copy, pack cache, engine built from the pack in the worker, outbox ops carry their tutorial)
+
+### Fixes
+- run test files one at a time; the two database test files cleared each other's rows on runners with more cores
+
 ## 0.49.0 (2026-12-01)
 
 ### Features
