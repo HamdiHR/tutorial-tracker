@@ -601,3 +601,9 @@ body.drawer-open { overflow: hidden; }
 @media (display-mode: standalone){#install-btn{display:none}}
 
 .env-tag { margin-left: 8px; font: 700 9.5px/1 var(--mono); letter-spacing: .08em; padding: 3px 6px; border-radius: 6px; color: #7c2d12; background: #fdba74; } .env-tag + .ver { margin-left: 8px; }
+.tut-switch{display:flex;align-items:center;gap:8px;margin:8px 12px;padding:8px 10px;border:1px solid var(--line,#2a2f3a);border-radius:10px;text-decoration:none;color:inherit;flex-wrap:wrap}
+.tut-switch strong{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:16px}
+.lib-card{display:flex;flex-direction:column;gap:6px;padding:14px;border:1px solid var(--line,#2a2f3a);border-radius:12px;text-decoration:none;color:inherit}
+.lib-card.on{border-color:var(--accent,#6aa9ff)}
+.lib-card:hover{background:rgba(127,127,127,.08)}
