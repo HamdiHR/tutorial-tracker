@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.47.0 (2026-11-30)
+
+### Features
+- v1.0 phase 1 data model: tutorials, packs, per-tutorial progress, parity test
+
 ## 0.46.2 (2026-11-30)
 
 ### Fixes
