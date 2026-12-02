@@ -83,6 +83,7 @@ export function startFake() {
           if (tut && !/^[0-9a-f-]{36}$/i.test(tut)) return out(400, { message: 'bad tutorial' });
           if (fn === 'tt_state') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_state(${Number(body.p_days) | 0}, '${tut}'::uuid);` : `SELECT public.tt_state(${Number(body.p_days) | 0});`)));
           if (fn === 'tt_library') return rpcOut(() => JSON.parse(asUser(m[1], 'SELECT public.tt_library();')));
+          if (fn === 'tt_create_tutorial') return rpcOut(() => JSON.parse(asUser(m[1], "SELECT public.tt_create_tutorial(:'t', :'d', :'l', :'p'::jsonb, :'h');", { t: body.p_title, d: body.p_description, l: body.p_lang, p: JSON.stringify(body.p_pack), h: body.p_hash })));
           if (fn === 'tt_get_pack') return rpcOut(() => { const r = asUser(m[1], `SELECT public.tt_get_pack('${tut || body.p_tutorial}'::uuid);`); return r ? JSON.parse(r) : null; });
           if (fn === 'tt_apply') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_apply(:'a'::jsonb, '${tut}'::uuid);` : `SELECT public.tt_apply(:'a'::jsonb);`, { a: JSON.stringify(body.p) })));
           if (fn === 'tt_apply_v2') return rpcOut(() => JSON.parse(asUser(m[1], tut ? `SELECT public.tt_apply_v2(:'a'::jsonb, :'o'::uuid, '${tut}'::uuid);` : `SELECT public.tt_apply_v2(:'a'::jsonb, :'o'::uuid);`, { a: JSON.stringify(body.p), o: String(body.p_op) })));

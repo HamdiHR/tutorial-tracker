@@ -73,3 +73,61 @@ DO $$ BEGIN
   IF (tt_state()->'steps'->0->>'ua') IS NULL THEN RAISE EXCEPTION 'FAIL tt_state has no ua'; END IF;
   RAISE NOTICE 'PASS tt_state returns the last-changed time of steps';
 END $$;
+
+-- ---------- v1.0 phase 3: tt_create_tutorial ----------
+RESET ROLE;
+DELETE FROM tt_quota WHERE user_id = '00000000-0000-0000-0000-000000000002';
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ DECLARE a jsonb; b jsonb; pk jsonb := '{"schema":1,"title":"X","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"intro","title":"Overview","body":"hi"}]}]}';
+BEGIN
+  a := tt_create_tutorial('My Tutorial!', 'd', 'en', pk, 'aaaaaaaaaaaaaaaaaaaa');
+  b := tt_create_tutorial('My Tutorial!', 'd', 'en', pk, 'aaaaaaaaaaaaaaaaaaaa');
+  IF a->>'slug' <> 'my-tutorial' OR b->>'slug' <> 'my-tutorial-2' THEN RAISE EXCEPTION 'FAIL slugs %, %', a->>'slug', b->>'slug'; END IF;
+  RAISE NOTICE 'PASS a created tutorial gets a readable unique name';
+  IF (tt_get_pack((a->>'id')::uuid)->>'version')::int <> 1 THEN RAISE EXCEPTION 'FAIL pack version'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(tt_library()) x WHERE x->>'id' = a->>'id' AND (x->>'owned')::boolean) THEN RAISE EXCEPTION 'FAIL not in my library'; END IF;
+  RAISE NOTICE 'PASS it is in my library with its first version';
+  PERFORM set_config('tt.made', a->>'id', false);
+END $$;
+-- another person cannot read it or see it in their library
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000001';
+DO $$ BEGIN
+  BEGIN PERFORM tt_get_pack(current_setting('tt.made')::uuid); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  IF EXISTS (SELECT 1 FROM jsonb_array_elements(tt_library()) x WHERE x->>'id' = current_setting('tt.made')) THEN RAISE EXCEPTION 'FAIL leaked into another library'; END IF;
+  IF EXISTS (SELECT 1 FROM tt_tutorials WHERE id = current_setting('tt.made')::uuid) THEN RAISE EXCEPTION 'FAIL tutorial row visible to another person'; END IF;
+  RAISE NOTICE 'PASS another person cannot see or read it';
+END $$;
+SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+-- limits: tutorials per person, pack size, steps; a refused call leaves nothing behind
+RESET ROLE;
+INSERT INTO tt_quota (user_id, max_tutorials, max_pack_bytes, max_steps_per_pack) VALUES ('00000000-0000-0000-0000-000000000002', 2, 400, 1)
+  ON CONFLICT (user_id) DO UPDATE SET max_tutorials = 2, max_pack_bytes = 400, max_steps_per_pack = 1;
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ DECLARE n0 int; pk jsonb := '{"schema":1,"title":"X","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"intro","title":"Overview","body":"hi"}]}]}'; BEGIN
+  SELECT count(*) INTO n0 FROM tt_tutorials WHERE owner_id = auth.uid();
+  BEGIN PERFORM tt_create_tutorial('Third', '', 'en', pk, 'bbbbbbbbbbbbbbbbbbbb'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%limit of 2 tutorials%' THEN RAISE; END IF; END;
+  RAISE NOTICE 'PASS the number of tutorials is limited';
+  IF (SELECT count(*) FROM tt_tutorials WHERE owner_id = auth.uid()) <> n0 THEN RAISE EXCEPTION 'FAIL refused call left a tutorial'; END IF;
+END $$;
+RESET ROLE;
+UPDATE tt_quota SET max_tutorials = 20 WHERE user_id = '00000000-0000-0000-0000-000000000002';
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ DECLARE n0 int; big jsonb := jsonb_build_object('schema', 1, 'title', 'Big', 'sprints', '[{"id":"1","title":"S"}]'::jsonb, 'tickets', jsonb_build_array(jsonb_build_object('id','S1-a','sprint','1','title','A','steps', jsonb_build_array(jsonb_build_object('key','intro','title','O','body', repeat('x', 600))))));
+  many jsonb := '{"schema":1,"title":"M","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"a","title":"A","body":""},{"key":"b","title":"B","body":""}]}]}';
+BEGIN
+  SELECT count(*) INTO n0 FROM tt_enrollments WHERE user_id = auth.uid();
+  BEGIN PERFORM tt_create_tutorial('Big', '', 'en', big, 'cccccccccccccccccccc'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%too large%' THEN RAISE; END IF; END;
+  BEGIN PERFORM tt_create_tutorial('Many', '', 'en', many, 'dddddddddddddddddddd'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%2 steps; the limit is 1%' THEN RAISE; END IF; END;
+  BEGIN PERFORM tt_create_tutorial('Nope', '', 'en', '{"schema":2}', 'eeeeeeeeeeeeeeeeeeee'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%not a tutorial pack%' THEN RAISE; END IF; END;
+  BEGIN PERFORM tt_create_tutorial('Nope', '', 'en', '{"schema":1,"tickets":[]}', 'short'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%content hash%' THEN RAISE; END IF; END;
+  IF (SELECT count(*) FROM tt_enrollments WHERE user_id = auth.uid()) <> n0 THEN RAISE EXCEPTION 'FAIL refused call left an enrolment'; END IF;
+  RAISE NOTICE 'PASS size, step and shape checks refuse bad packs and leave nothing behind';
+END $$;
+RESET ROLE;
+DELETE FROM tt_quota WHERE user_id = '00000000-0000-0000-0000-000000000002';
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ BEGIN
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  BEGIN PERFORM tt_create_tutorial('x', '', 'en', '{"schema":1,"tickets":[]}', 'ffffffffffffffffffff'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS signed-out callers are refused'; END;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', true);
+END $$;

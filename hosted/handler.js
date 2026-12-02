@@ -6,7 +6,8 @@ import { createApi, HttpError } from '../server/api.js';
 import { bulk } from '../server/progress.js';
 import { award } from '../server/badges.js';
 import { openWorking, openWorkingFromPack, hydrate, extract, diff, textHash } from './state.js';
-import { validatePack } from './pack.js';
+import { validatePack, canonicalJson } from './pack.js';
+import { createHash } from 'node:crypto';
 
 const BUILTIN = '00000000-0000-4000-8000-000000000001'; // tutorial #1: has a ready-made content file, and old app calls without a tutorial mean this one
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -49,6 +50,7 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
     const r = await call('POST', `/rest/v1/rpc/${name}`, { key: anon, bearer: token, body: args });
     if (r.status === 403 && /not following this tutorial/i.test(JSON.stringify(r.data))) throw new HttpError(403, 'You are not following this tutorial.'); // a wall around one tutorial, not a sign-in problem
     if (r.status === 401 || r.status === 403) throw new HttpError(401, 'Please sign in again.');
+    if (r.status === 400 && name === 'tt_create_tutorial' && typeof r.data?.message === 'string') throw new HttpError(400, r.data.message.slice(0, 300)); // limits and checks written for people
     if (!r.ok) { console.error(`rpc ${name} failed`, r.status, JSON.stringify(r.data)?.slice(0, 300)); throw new HttpError(502, name.startsWith('tt_apply') ? 'Could not save your changes. Try again.' : 'Could not load your data. Try again.'); }
     return r.data;
   };
@@ -170,6 +172,16 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
     if (p === '/api/tutorials' && method === 'GET' && !tutorialId) {
       const lib = await rpc('tt_library', {}, token);
       return { status: 200, json: { tutorials: Array.isArray(lib) ? lib : [] } };
+    }
+
+    // Create a tutorial from a pack (the importer built it in the browser; it is checked again here, so nothing invalid is ever stored).
+    if (p === '/api/tutorials' && method === 'POST' && !tutorialId) {
+      const pack = body?.pack;
+      const v = validatePack(pack);
+      if (!v.ok) throw new HttpError(400, `This tutorial cannot be saved: ${v.errors.slice(0, 3).join(' ')}`);
+      const hash = createHash('sha256').update(canonicalJson(pack)).digest('hex');
+      const made = await rpc('tt_create_tutorial', { p_title: pack.title, p_description: pack.description || '', p_lang: pack.lang || 'en', p_pack: pack, p_hash: hash }, token);
+      return { status: 201, json: made };
     }
 
     if (p === '/api/me' && method === 'GET') {
