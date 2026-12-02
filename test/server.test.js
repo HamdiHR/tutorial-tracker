@@ -362,7 +362,7 @@ test('delivery: ETag/304, br/gzip negotiation, immutable assets, mutation payloa
     const idx = raw('/'); const res = await idx;
     assert.equal(res.status, 200);
     const html = await res.text();
-    const asset = html.match(/assets\/[^"]+\.js/)?.[0];
+    const asset = html.match(/assets\/app-[^"]+\.js/)?.[0]; // main bundle: tiny shared chunks fall below the compression threshold
     if (asset) {
       const a = await raw('/' + asset, { 'accept-encoding': 'br' });
       assert.match(a.headers.get('cache-control'), /immutable/);

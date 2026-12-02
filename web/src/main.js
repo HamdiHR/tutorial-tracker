@@ -17,9 +17,9 @@ const root = $('#view');
 // Everything except the first screen loads on demand, so the first load stays small.
 const VIEWS = {
   t: () => import('./ticket.js'), drift: () => import('./drift.js'), settings: () => import('./settings.js'), manage: () => import('./manage.js'),
-  timeline: () => import('./timeline.js'), board: () => import('./board.js'), achievements: () => import('./achievements.js'),
+  import: () => import('./import.js'), timeline: () => import('./timeline.js'), board: () => import('./board.js'), achievements: () => import('./achievements.js'),
 };
-const VIEW_FN = { t: 'ticketView', drift: 'driftView', settings: 'settingsView', manage: 'manageView', timeline: 'timelineView', board: 'boardView', achievements: 'achievementsView' };
+const VIEW_FN = { t: 'ticketView', drift: 'driftView', settings: 'settingsView', manage: 'manageView', timeline: 'timelineView', board: 'boardView', achievements: 'achievementsView', import: 'importView' };
 
 function theme() {
   const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';

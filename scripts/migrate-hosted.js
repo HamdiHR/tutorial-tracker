@@ -37,8 +37,8 @@ try {
   console.log(`migrate: environment guard ok (${expected}: ${verdict.reason})`);
   // 001 + 004 + 005 run in ONE transaction: 001 and 004 re-create the old function bodies and 005 replaces them with the tutorial-aware ones, so no request may see the state in between.
   const sql = (f) => fs.readFileSync(path.join(root, 'hosted/sql', f), 'utf8');
-  await client.query(['BEGIN;', sql('001_init.sql'), sql('004_sync.sql'), sql('005_tutorials.sql'), sql('006_library.sql'), 'COMMIT;'].join('\n'));
-  console.log('migrate: schema, sync tables and tutorials applied');
+  await client.query(['BEGIN;', sql('001_init.sql'), sql('004_sync.sql'), sql('005_tutorials.sql'), sql('006_library.sql'), sql('007_create.sql'), 'COMMIT;'].join('\n'));
+  console.log('migrate: schema, sync tables, tutorials and library applied');
   try {
     await client.query(fs.readFileSync(path.join(root, 'hosted/sql/003_storage.sql'), 'utf8'));
     console.log('migrate: file storage bucket + policies applied');

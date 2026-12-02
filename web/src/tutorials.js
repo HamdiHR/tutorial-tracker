@@ -33,6 +33,7 @@ export async function libraryView(root) {
   root.replaceChildren(h('div', { class: 'pad' },
     h('h1', {}, 'Library'),
     h('p', { class: 'muted' }, 'The tutorials you follow. Each one has its own board, timeline, plan and progress.'),
+    h('p', {}, h('a', { class: 'btn primary', href: '#/import' }, '＋ Create a tutorial from markdown')),
     h('div', { class: 'lib-grid' }, ...lib.map((t) => {
       const on = S.tutorial && S.tutorial.id === t.id;
       return h('a', { class: 'lib-card' + (on ? ' on' : ''), href: `#/open/${encodeURIComponent(t.slug)}` },
