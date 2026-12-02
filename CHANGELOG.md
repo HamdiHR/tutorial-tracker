@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.50.1 (2026-12-02)
+
+### Fixes
+- escape text after raw-HTML tags in markdown, block protocol-relative links, https-only images, plain-text fallback for symbol-flooded text; add hostile-markdown tests (unit and browser)
+
 ## 0.50.0 (2026-12-01)
 
 ### Features
