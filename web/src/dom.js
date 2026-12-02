@@ -22,7 +22,7 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
-export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+export { esc } from './esc.js';
 
 export function debounce(fn, ms) {
   let t;

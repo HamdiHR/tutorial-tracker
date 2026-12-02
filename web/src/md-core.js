@@ -1,6 +1,6 @@
 import { Marked } from 'marked';
 import hljs from 'highlight.js/lib/core';
-import { esc } from './dom.js';
+import { esc } from './esc.js';
 
 // Languages load on first use (each is its own small file), so the first screen does not pay for them.
 const LOADERS = {
@@ -30,6 +30,9 @@ const CALLOUT = { '⚠️': 'warn', '⚠': 'warn', '🔎': 'note', 'ℹ️': 'in
 
 const marked = new Marked({
   gfm: true,
+  // marked stops escaping plain text after an opening <pre>, <code>, <kbd> or <script> tag (it expects the tag to be passed through and closed later),
+  // but this renderer escapes those tags, so text in between could hold live markup such as <img/src=x onerror=...>. Always escape text.
+  walkTokens(token) { if (token.type === 'text' && token.escaped) token.escaped = false; },
   renderer: {
     code({ text, lang }) {
       const l = (lang || '').trim().split(/\s+/)[0].toLowerCase();
@@ -44,24 +47,30 @@ const marked = new Marked({
     },
     link({ href, title, tokens }) {
       const text = this.parser.parseInline(tokens);
-      const safe = /^(https?:|mailto:|#|\/|\.)/i.test(href) ? href : '#';
+      const safe = /^(https?:|mailto:|#|\/(?![\/\\])|\.)/i.test(href) ? href : '#'; // no javascript:/data:, no protocol-relative //host or /\\host
       return `<a href="${esc(safe)}"${title ? ` title="${esc(title)}"` : ''} target="_blank" rel="noopener noreferrer">${text}</a>`;
     },
     image({ href, text }) {
-      return /^https?:/i.test(href) ? `<img src="${esc(href)}" alt="${esc(text)}" loading="lazy">` : esc(text);
+      return /^https:\/\//i.test(href) ? `<img src="${esc(href)}" alt="${esc(text)}" loading="lazy" referrerpolicy="no-referrer">` : esc(text);
     },
     html({ text }) {
       return SAFE_TAGS.test(text.trim()) ? text : esc(text);
     },
   },
 });
+// marked slows down quadratically on text packed with markup symbols: 15 000 characters of "a_*a_*..." take 0.1 s, 120 000 take 5.6 s (normal prose of
+// the same size takes 5 ms). A tutorial can come from anywhere, so text with an abnormal number of symbols outside code blocks is shown as plain text.
+const SYMBOL_LIMIT = 3000;
+const CODE_FENCE = /(```|~~~)[\s\S]*?(?:\1|$)/g;
+const tooDense = (src) => src.length > SYMBOL_LIMIT && (src.replace(CODE_FENCE, '').match(/[*_~`\[\]<>\\!&]/g) || []).length > SYMBOL_LIMIT;
+const plain = (src) => `<p>${esc(src).replace(/\n/g, '<br>')}</p>`;
 
 const mdCache = new Map();
 export function renderMarkdown(src) {
   src = src || '';
   let html = mdCache.get(src);
   if (html === undefined) {
-    html = marked.parse(src, { async: false });
+    html = tooDense(src) ? plain(src) : marked.parse(src, { async: false });
     if (mdCache.size > 120) mdCache.delete(mdCache.keys().next().value);
     mdCache.set(src, html);
   }
@@ -69,7 +78,8 @@ export function renderMarkdown(src) {
 }
 
 export function renderInline(src) {
-  return marked.parseInline(src || '', { async: false });
+  src = src || '';
+  return tooDense(src) ? esc(src) : marked.parseInline(src, { async: false });
 }
 
 
