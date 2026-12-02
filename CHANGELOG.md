@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.51.0 (2026-12-02)
+
+### Features
+- v1.0 phase 3b: deterministic markdown importer, create-tutorial (tt_create_tutorial, POST /api/tutorials) and import screen
+
 ## 0.50.1 (2026-12-02)
 
 ### Fixes
