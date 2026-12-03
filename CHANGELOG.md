@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.53.0 (2026-12-03)
+
+### Features
+- v1.0 phase 3c: import from a web address (allowlisted server fetch), sample and blank templates
+
 ## 0.52.0 (2026-12-03)
 
 ### Features
