@@ -1,17 +1,27 @@
-// Create a tutorial from markdown: paste or pick a file, see what the importer made of it, then save. Nothing is stored before "Create".
+// Create a tutorial from markdown: paste or pick a file, see what the importer made of it, fix it up, then save. Nothing is stored before "Create".
+// The review editor works on a list of small edits (hosted/pack-edit.js) replayed on top of a fresh import: "Undo" drops the last one,
+// and changing the document or the heading levels starts over, because the old edits would no longer point at the same things.
 import { h } from './dom.js';
 import { S } from './state.js';
 import { api } from './api.js';
 import { importMarkdown } from '../../hosted/import-md.js';
+import { applyEdit, applyEdits } from '../../hosted/pack-edit.js';
+import { validatePack } from '../../hosted/pack.js';
+import { ensureMd, renderMarkdown } from './md.js';
 import { initTutorials, openTutorial } from './tutorials.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
+const PAGE = 100; // tickets shown per sprint before "Show more"
 const LEVELS = [['auto', 'Automatic'], ['0', 'Not used'], ['1', 'Heading 1  #'], ['2', 'Heading 2  ##'], ['3', 'Heading 3  ###'], ['4', 'Heading 4  ####'], ['5', 'Heading 5  #####'], ['6', 'Heading 6  ######']];
 
 const sureness = (c) => (c >= 0.8 ? ['good', 'Looks well structured'] : c >= 0.5 ? ['mid', 'Check the structure below'] : ['low', 'The structure is a guess: check it, or add headings']);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export async function importView(root) {
-  let text = '', fileName = '', busy = false, timer = null, last = null;
+  let text = '', busy = false, timer = null, last = null, notice = '';
+  let edits = [];
+  const open = new Set(), shown = new Map(); // which sprints/tickets are expanded, how many tickets of a sprint are listed
+  let textEditing = null; // "ticketId|stepKey" while a step's text is being edited
   const sel = { sprint: 'auto', ticket: 'auto', step: 'auto' };
   const title = h('input', { type: 'text', placeholder: 'Title (taken from the document)', class: 'imp-title', spellcheck: false });
   const area = h('textarea', { class: 'imp-text', rows: 12, placeholder: 'Paste your markdown here…', spellcheck: false });
@@ -20,45 +30,134 @@ export async function importView(root) {
   const out = h('div', { class: 'imp-out' });
   const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, 'Create tutorial');
   const levelSel = (key, label) => h('label', { class: 'imp-sel' }, h('span', {}, label),
-    h('select', { onChange: (e) => { sel[key] = e.target.value; run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
+    h('select', { onChange: (e) => { sel[key] = e.target.value; startOver(); run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
 
   const opts = () => {
     const structure = {};
     for (const k of ['sprint', 'ticket', 'step']) if (sel[k] !== 'auto') structure[k] = Number(sel[k]);
     return { title: title.value.trim() || undefined, structure };
   };
+  /** The importer's result with all edits applied and the report recomputed for what will really be saved. */
+  function build() {
+    const r = importMarkdown(text, opts());
+    if (!r.pack) return r;
+    const a = applyEdits(r.pack, edits);
+    if (a.dropped) edits = a.edits;
+    if (!edits.length) return r;
+    const v = validatePack(a.pack);
+    const pack = a.pack;
+    const refs = pack.tickets.filter((t) => t.kind === 'ref').length;
+    return { ...r, pack, report: { ...r.report, ok: v.ok, errors: v.errors, counts: { sprints: pack.sprints.length, tickets: pack.tickets.length - refs, refs, steps: v.stats.steps } } };
+  }
+  function startOver() {
+    if (edits.length) notice = 'Your edits were cleared because the document or the heading levels changed.';
+    edits = []; open.clear(); shown.clear(); textEditing = null;
+  }
   function run() { clearTimeout(timer); timer = setTimeout(render, 250); }
+  function change(e) {
+    try { applyEdit(last.pack, e); } catch (err) { notice = err.message; render(); return; }
+    notice = ''; edits.push(e); render();
+  }
+  const ib = (label, tip, fn, cls = '') => h('button', { type: 'button', class: 'imp-ib ' + cls, title: tip, 'aria-label': tip, onClick: (ev) => { ev.preventDefault(); ev.stopPropagation(); fn(); } }, label);
+  /** A title that turns into a text box when you press the pencil. */
+  function titled(tag, current, commit, cls = '') {
+    const el = h(tag, { class: cls }, current);
+    const pencil = ib('✎', 'Rename', () => {
+      const inp = h('input', { type: 'text', class: 'imp-rename', value: current, maxlength: 300 });
+      let done = false;
+      const finish = (ok) => { if (done) return; done = true; if (ok && inp.value.trim() && inp.value.trim() !== current) commit(inp.value); else render(); };
+      inp.addEventListener('keyup', (ev) => ev.stopPropagation()); // space must not fold the summary it sits in
+      inp.addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') finish(true); else if (ev.key === 'Escape') finish(false); });
+      inp.addEventListener('click', (ev) => { ev.preventDefault(); ev.stopPropagation(); });
+      inp.addEventListener('blur', () => finish(true));
+      el.replaceChildren(inp); inp.focus(); inp.select();
+    });
+    return [el, pencil];
+  }
+  const toggler = (set, id) => (ev) => { const now = ev.target.open, was = set.has(id); if (now === was) return; if (now) set.add(id); else set.delete(id); if (now) render(); }; // only real changes: a details created open also fires "toggle"
+
+  function stepRow(t, st) {
+    const key = t.id + '|' + st.key;
+    const row = h('li', { class: 'imp-step', dataset: { step: st.key } },
+      ...titled('span', st.title, (v) => change({ op: 'rename', kind: 'step', id: t.id, key: st.key, title: v }), 'imp-name'),
+      h('span', { class: 'muted' }, ` · ${st.kind === 'verify' ? 'check · ' : ''}${st.body.length} characters`),
+      ib('✎ text', 'Edit the text of this step', () => { textEditing = textEditing === key ? null : key; render(); }, 'wide'),
+      ib('↑', 'Move step up', () => change({ op: 'move', kind: 'step', id: t.id, key: st.key, dir: -1 })),
+      ib('↓', 'Move step down', () => change({ op: 'move', kind: 'step', id: t.id, key: st.key, dir: 1 })),
+      ib('✕', 'Delete step', () => change({ op: 'delete', kind: 'step', id: t.id, key: st.key })));
+    if (textEditing !== key) return row;
+    const ta = h('textarea', { class: 'imp-text imp-body', rows: 8, spellcheck: false }); ta.value = st.body;
+    const prev = h('div', { class: 'imp-prev md' });
+    const paint = async () => { await ensureMd(); prev.innerHTML = renderMarkdown(ta.value); }; // the same safe renderer the tutorial pages use
+    let pt = null; ta.addEventListener('input', () => { clearTimeout(pt); pt = setTimeout(paint, 200); });
+    paint();
+    row.append(h('div', { class: 'imp-edit' }, ta, h('div', {}, h('div', { class: 'muted small' }, 'Preview'), prev),
+      h('div', { class: 'imp-actions' },
+        h('button', { class: 'btn primary', type: 'button', onClick: () => { textEditing = null; if (ta.value !== st.body) change({ op: 'body', id: t.id, key: st.key, body: ta.value }); else render(); } }, 'Apply text'),
+        h('button', { class: 'btn', type: 'button', onClick: () => { textEditing = null; render(); } }, 'Cancel'))));
+    return row;
+  }
+  function ticketRow(t) {
+    const li = h('li', { class: 'imp-ticket', dataset: { ticket: t.id } });
+    const d = h('details', { open: open.has(t.id) || undefined });
+    d.addEventListener('toggle', toggler(open, t.id));
+    d.append(h('summary', {}, ...titled('strong', t.title, (v) => change({ op: 'rename', kind: 'ticket', id: t.id, title: v }), 'imp-name'),
+      h('span', { class: 'muted' }, ` · ${plural(t.steps.length, 'step')}${t.kind === 'ref' ? ' · reading only' : ''}`),
+      ib(t.kind === 'ref' ? 'make a ticket' : 'reading only', t.kind === 'ref' ? 'Make this a ticket you can tick off' : 'Make this reading only (nothing to tick off)', () => change({ op: 'kind', id: t.id }), 'wide'),
+      ib('merge ↑', 'Merge into the ticket above', () => change({ op: 'merge', id: t.id }), 'wide'),
+      ib('↑', 'Move ticket up', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: -1 })),
+      ib('↓', 'Move ticket down', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: 1 })),
+      ib('✕', 'Delete ticket', () => change({ op: 'delete', kind: 'ticket', id: t.id }))));
+    if (open.has(t.id)) d.append(h('ul', { class: 'imp-steps' }, t.steps.map((st) => stepRow(t, st))));
+    li.append(d);
+    return li;
+  }
+  function sprintBlock(pack, sp) {
+    const ts = pack.tickets.filter((t) => t.sprint === sp.id);
+    const lim = shown.get(sp.id) || PAGE;
+    const d = h('details', { class: 'imp-sprint', dataset: { sprint: sp.id }, open: open.has('s' + sp.id) || pack.sprints.length === 1 || undefined });
+    d.addEventListener('toggle', toggler(open, 's' + sp.id));
+    d.append(h('summary', {}, ...titled('strong', sp.title, (v) => change({ op: 'rename', kind: 'sprint', id: sp.id, title: v }), 'imp-name'),
+      h('span', { class: 'muted' }, ` · ${plural(ts.length, 'ticket')}`),
+      ib('↑', 'Move sprint up', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: -1 })),
+      ib('↓', 'Move sprint down', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: 1 })),
+      ib('✕', 'Delete sprint and its tickets', () => change({ op: 'delete', kind: 'sprint', id: sp.id }))),
+      h('ul', {}, ts.slice(0, lim).map(ticketRow),
+        ts.length > lim ? h('li', {}, h('button', { class: 'btn', type: 'button', onClick: () => { shown.set(sp.id, lim + PAGE); render(); } }, `Show ${Math.min(PAGE, ts.length - lim)} more (${ts.length - lim} hidden)`)) : null));
+    return d;
+  }
   function render() {
     last = null; create.disabled = true;
+    const keepScroll = out.querySelector('.imp-tree')?.scrollTop || 0;
     if (!text.trim()) { out.replaceChildren(h('p', { class: 'muted' }, 'Paste some markdown or choose a file to see how it would become a tutorial.')); return; }
     if (text.length > MAX_BYTES) { out.replaceChildren(h('p', { class: 'imp-err' }, 'This document is larger than 1 MB. Split it into several tutorials first.')); return; }
     let r;
-    try { r = importMarkdown(text, opts()); } catch (e) { out.replaceChildren(h('p', { class: 'imp-err' }, 'Could not read this document: ' + e.message)); return; }
+    try { r = build(); } catch (e) { out.replaceChildren(h('p', { class: 'imp-err' }, 'Could not read this document: ' + e.message)); return; }
     last = r;
     const { report, pack } = r;
     const [cls, label] = sureness(report.confidence);
     const c = report.counts;
     const st = report.structure;
     const lv = (n) => (n ? `heading ${n}` : 'not used');
-    const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => {
-      const ts = pack.tickets.filter((t) => t.sprint === sp.id);
-      return h('details', { open: pack.sprints.length === 1 || undefined }, h('summary', {}, h('strong', {}, sp.title), h('span', { class: 'muted' }, ` · ${ts.length} ticket${ts.length === 1 ? '' : 's'}`)),
-        h('ul', {}, ts.slice(0, 200).map((t) => h('li', {}, t.title, h('span', { class: 'muted' }, ` · ${t.steps.length} step${t.steps.length === 1 ? '' : 's'}${t.kind === 'ref' ? ' · reading only' : ''}`))),
-          ts.length > 200 ? h('li', { class: 'muted' }, `… and ${ts.length - 200} more`) : null));
-    }));
+    const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
     out.replaceChildren(
-      h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${c.sprints} sprint${c.sprints === 1 ? '' : 's'} · ${c.tickets} ticket${c.tickets === 1 ? '' : 's'}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${c.steps} step${c.steps === 1 ? '' : 's'}`)),
+      h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${plural(c.sprints, 'sprint')} · ${plural(c.tickets, 'ticket')}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${plural(c.steps, 'step')}`)),
       h('p', { class: 'muted small' }, `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
+      notice ? h('p', { class: 'imp-warn small', role: 'status' }, notice) : null,
       report.errors.length ? h('ul', { class: 'imp-err' }, report.errors.slice(0, 5).map((e) => h('li', {}, e))) : null,
-      report.warnings.length ? h('ul', { class: 'imp-warn' }, report.warnings.map((w) => h('li', {}, w.message))) : null,
+      report.warnings.length && !edits.length ? h('ul', { class: 'imp-warn' }, report.warnings.map((w) => h('li', {}, w.message))) : null,
+      h('div', { class: 'imp-bar' }, h('span', { class: 'muted small' }, edits.length ? `${plural(edits.length, 'edit')} so far` : 'Open a sprint or ticket to rename, reorder, merge, delete or edit text before you create it.'),
+        edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits.pop(); notice = ''; render(); } }, 'Undo last edit') : null,
+        edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits = []; notice = ''; render(); } }, 'Undo all') : null),
       tree);
+    const tr = out.querySelector('.imp-tree'); if (tr) tr.scrollTop = keepScroll;
     if (!title.value.trim()) title.placeholder = pack.title;
     create.disabled = !report.ok || busy;
   }
   async function save() {
     if (busy || !text.trim() || text.length > MAX_BYTES) return;
     clearTimeout(timer);
-    last = importMarkdown(text, opts()); // rebuilt from what is on screen right now, never from an older preview
+    last = build(); // rebuilt from what is on screen right now (text, levels and edits), never from an older preview
     if (!last.report.ok) { render(); return; }
     busy = true; create.disabled = true; create.textContent = 'Creating…'; status.textContent = ''; status.className = 'muted small';
     try {
@@ -72,23 +171,23 @@ export async function importView(root) {
       status.className = 'imp-err small'; status.textContent = e.network ? 'You are offline. Connect to the internet to create a tutorial.' : e.message;
     }
   }
-  area.addEventListener('input', () => { text = area.value; fileName = ''; run(); });
+  area.addEventListener('input', () => { text = area.value; startOver(); run(); });
   title.addEventListener('input', run);
   file.addEventListener('change', async () => {
     const f = file.files?.[0]; if (!f) return;
-    if (f.size > MAX_BYTES) { text = ''; area.value = ''; out.replaceChildren(h('p', { class: 'imp-err' }, `${f.name} is larger than 1 MB. Split it into several tutorials first.`)); return; }
-    text = await f.text(); area.value = text; fileName = f.name;
+    if (f.size > MAX_BYTES) { text = ''; area.value = ''; startOver(); out.replaceChildren(h('p', { class: 'imp-err' }, `${f.name} is larger than 1 MB. Split it into several tutorials first.`)); return; }
+    text = await f.text(); area.value = text; startOver();
     if (!title.value.trim() && !/^#\s/m.test(text)) title.value = f.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ');
     run();
   });
 
   root.replaceChildren(h('div', { class: 'pad imp' },
     h('h1', {}, 'Create a tutorial'),
-    h('p', { class: 'muted' }, 'Paste a markdown document or choose a file. Headings become sprints, tickets and steps; you see the result before anything is saved.'),
+    h('p', { class: 'muted' }, 'Paste a markdown document or choose a file. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
       h('div', {}, h('label', { class: 'imp-file' }, h('span', {}, 'Choose a file (.md, .txt)'), file), area, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
-          h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title.')),
+          h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),
       h('div', {}, out))));
   render();
