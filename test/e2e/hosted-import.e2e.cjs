@@ -1,5 +1,8 @@
 // Create a tutorial from markdown in the browser: paste or pick a file, preview, change the structure, create, open, work in it.
 const { chromium, ok, U, done } = require('./helpers.cjs');
+const { execFileSync } = require('child_process');
+// the test database is shared between files: start from the built-in tutorial only
+execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { input: "DELETE FROM tt_enrollments WHERE tutorial_id <> '00000000-0000-4000-8000-000000000001'; DELETE FROM tt_tutorial_versions WHERE tutorial_id <> '00000000-0000-4000-8000-000000000001'; DELETE FROM tt_tutorials WHERE id <> '00000000-0000-4000-8000-000000000001';", stdio: ['pipe', 'pipe', 'pipe'] });
 const MD = '# Learn Docker\n\nWelcome to the course.\n\n## Basics\n\n### Install\n\n#### Download\n\nGet it.\n\n#### ✅ Verify\n\nRun `docker -v`.\n\n### Run a container\n\nRun `docker run hello-world`.\n\n## Images\n\n### Build\n\nWrite a Dockerfile.\n';
 (async () => {
   const b = await chromium.launch(); const errs = [];
@@ -46,7 +49,8 @@ const MD = '# Learn Docker\n\nWelcome to the course.\n\n## Basics\n\n### Install
   ok('step text from the document is shown', await p.locator('text=Get it.').count() > 0);
   await p.reload(); await p.waitForSelector('#side .tut-switch strong:has-text("Docker in a day")', { timeout: 20000 });
   ok('still open after a reload', true);
-  await p.goto(U + '#/library'); await p.waitForSelector('.lib-card');
+  await p.waitForTimeout(1500); // let the ticket view finish its own redirects before leaving it
+  await p.evaluate(() => { location.hash = '#/library'; }); await p.waitForFunction(() => document.querySelectorAll('.lib-card').length >= 2, null, { timeout: 15000 });
   ok('library lists both tutorials', (await p.locator('.lib-card').count()) === 2);
   done(errs); await b.close();
 })().catch((e) => { console.log('FAIL', e.message.slice(0, 600)); process.exit(1); });

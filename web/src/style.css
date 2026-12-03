@@ -621,3 +621,17 @@ body.drawer-open { overflow: hidden; }
 .imp-warn{margin:8px 0;padding-left:18px;color:#e6aa28;font-size:13px}.imp-err{color:#e65a5a;font-size:13px}ul.imp-err{margin:8px 0;padding-left:18px}
 .imp-tree{margin-top:10px;max-height:420px;overflow:auto;border:1px solid var(--line,#2a2f3a);border-radius:10px;padding:6px 12px}
 .imp-tree ul{margin:4px 0 8px;padding-left:18px;font-size:13px}.imp-tree summary{cursor:pointer;padding:4px 0}
+.imp-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0 0}
+.imp-tree{max-height:560px}
+.imp-tree summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.imp-tree ul{list-style:none;padding-left:14px}
+.imp-ib{background:transparent;color:inherit;border:1px solid var(--line,#2a2f3a);border-radius:6px;min-width:26px;height:26px;padding:0 6px;font-size:12px;cursor:pointer;opacity:.75}
+.imp-ib:hover,.imp-ib:focus-visible{opacity:1;border-color:var(--accent,#6aa0ff)}
+.imp-ib.wide{font-size:11px}
+.imp-rename{min-width:200px;padding:3px 6px;background:var(--card,#161a22);color:inherit;border:1px solid var(--accent,#6aa0ff);border-radius:6px}
+.imp-step{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:2px 0}
+.imp-edit{flex:1 1 100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin:6px 0 10px}
+.imp-edit .imp-actions{grid-column:1/-1;margin:0}
+.imp-body{min-height:160px;margin:0}
+.imp-prev{max-height:260px;overflow:auto;border:1px solid var(--line,#2a2f3a);border-radius:10px;padding:6px 10px}
+@media(max-width:900px){.imp-edit{grid-template-columns:1fr}}
