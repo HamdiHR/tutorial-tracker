@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.52.0 (2026-12-03)
+
+### Features
+- v1.0 phase 3b-2: review editor in the import screen (rename, delete, reorder, merge, reading-only, edit step text with safe preview, undo)
+
 ## 0.51.0 (2026-12-02)
 
 ### Features
