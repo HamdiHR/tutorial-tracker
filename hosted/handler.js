@@ -8,12 +8,13 @@ import { award } from '../server/badges.js';
 import { openWorking, openWorkingFromPack, hydrate, extract, diff, textHash } from './state.js';
 import { validatePack, canonicalJson } from './pack.js';
 import { createHash } from 'node:crypto';
+import { fetchMarkdown, ImportUrlError } from './import-url.js';
 
 const BUILTIN = '00000000-0000-4000-8000-000000000001'; // tutorial #1: has a ready-made content file, and old app calls without a tutorial mean this one
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
-export function createHosted({ env = process.env, contentPath, fetchImpl = fetch, version = '0.0.0', build = '' }) {
+export function createHosted({ env = process.env, contentPath, fetchImpl = fetch, importFetch = fetch, version = '0.0.0', build = '' }) {
   const base = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const anon = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '';
   const service = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '';
@@ -182,6 +183,12 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       const hash = createHash('sha256').update(canonicalJson(pack)).digest('hex');
       const made = await rpc('tt_create_tutorial', { p_title: pack.title, p_description: pack.description || '', p_lang: pack.lang || 'en', p_pack: pack, p_hash: hash }, token);
       return { status: 201, json: made };
+    }
+
+    // Fetch a markdown file for the importer (allowlisted file hosts only; see import-url.js). Needs a signed-in person, stores nothing.
+    if (p === '/api/import-url' && method === 'POST' && !tutorialId) {
+      try { return { status: 200, json: await fetchMarkdown(body?.url, { fetchImpl: importFetch }) }; }
+      catch (e) { if (e instanceof ImportUrlError) throw new HttpError(400, e.message); throw e; }
     }
 
     if (p === '/api/me' && method === 'GET') {

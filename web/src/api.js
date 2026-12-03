@@ -101,6 +101,7 @@ export const api = {
     .catch(() => { let c = null; try { c = JSON.parse(localStorage.getItem('tt.cfg') || 'null'); } catch {} if (c?.hosted) return c; const e = new Error('Cannot reach the server. Check your connection.'); e.network = true; throw e; }),
   me: () => req('GET', '/api/me'),
   library: () => req('GET', '/api/tutorials'),
+  importUrl: (url) => serverReq('POST', '/api/import-url', { url }), // the server fetches the file (allowlisted hosts only); needs the connection
   createTutorial: (pack) => serverReq('POST', '/api/tutorials', { pack }), // straight to the server: creating needs the connection and is not part of the offline outbox
   onboard: (body) => req('POST', '/api/onboarding', body),
   people: () => req('GET', '/api/admin/people'),
