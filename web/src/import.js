@@ -9,6 +9,7 @@ import { applyEdit, applyEdits } from '../../hosted/pack-edit.js';
 import { validatePack } from '../../hosted/pack.js';
 import { ensureMd, renderMarkdown } from './md.js';
 import { initTutorials, openTutorial } from './tutorials.js';
+import { TEMPLATES } from './templates.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -28,6 +29,10 @@ export async function importView(root) {
   const file = h('input', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain' });
   const status = h('p', { class: 'muted small' });
   const out = h('div', { class: 'imp-out' });
+  const urlInp = h('input', { type: 'url', class: 'imp-url', placeholder: 'https://github.com/owner/repo/blob/main/tutorial.md', spellcheck: false, autocomplete: 'off', 'aria-label': 'Web address of a markdown file' });
+  const urlBtn = h('button', { class: 'btn', type: 'button', onClick: fetchUrl }, 'Fetch');
+  const tplSel = h('select', { class: 'imp-tpl', 'aria-label': 'Start from a sample or template', onChange: useTemplate },
+    h('option', { value: '' }, 'Start from a sample or template…'), TEMPLATES.map((t) => h('option', { value: t.id }, t.label)));
   const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, 'Create tutorial');
   const levelSel = (key, label) => h('label', { class: 'imp-sel' }, h('span', {}, label),
     h('select', { onChange: (e) => { sel[key] = e.target.value; startOver(); run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
@@ -154,6 +159,28 @@ export async function importView(root) {
     if (!title.value.trim()) title.placeholder = pack.title;
     create.disabled = !report.ok || busy;
   }
+  /** Replaces the document (a file, a web address or a template). Asks first when something is already there. */
+  function setDocument(newText, suggestedTitle) {
+    if (text.trim() && newText !== text && !window.confirm('Replace the text you have here?')) return false;
+    text = newText; area.value = newText; startOver(); notice = '';
+    title.value = suggestedTitle && !/^#\s/m.test(newText) ? suggestedTitle : '';
+    run(); return true;
+  }
+  function useTemplate() {
+    const t = TEMPLATES.find((x) => x.id === tplSel.value); tplSel.value = '';
+    if (t) setDocument(t.text, '');
+  }
+  async function fetchUrl() {
+    const u = urlInp.value.trim();
+    if (!u) { status.className = 'imp-err small'; status.textContent = 'Paste the link to a markdown file first.'; return; }
+    urlBtn.disabled = true; urlBtn.textContent = 'Fetching…'; status.className = 'muted small'; status.textContent = '';
+    try {
+      const r = await api.importUrl(u);
+      if (setDocument(r.text, r.name)) { status.textContent = `Loaded ${r.url.replace('https://', '')}`; }
+    } catch (e) {
+      status.className = 'imp-err small'; status.textContent = e.network ? 'You are offline. Connect to the internet to fetch a file from a web address.' : e.message;
+    } finally { urlBtn.disabled = false; urlBtn.textContent = 'Fetch'; }
+  }
   async function save() {
     if (busy || !text.trim() || text.length > MAX_BYTES) return;
     clearTimeout(timer);
@@ -183,9 +210,9 @@ export async function importView(root) {
 
   root.replaceChildren(h('div', { class: 'pad imp' },
     h('h1', {}, 'Create a tutorial'),
-    h('p', { class: 'muted' }, 'Paste a markdown document or choose a file. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
+    h('p', { class: 'muted' }, 'Paste a markdown document, choose a file, fetch one from a web address, or start from a sample. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
-      h('div', {}, h('label', { class: 'imp-file' }, h('span', {}, 'Choose a file (.md, .txt)'), file), area, title,
+      h('div', {}, tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), h('label', { class: 'imp-file' }, h('span', {}, 'Or choose a file (.md, .txt)'), file), area, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
           h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),
