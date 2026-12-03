@@ -8,3 +8,6 @@ hosted/content.db
 target/
 gen/
 desktop/src-tauri/target/
+# backups contain personal data: never commit them
+tutorial-tracker-backup-*.json
+*-backup-*.json
