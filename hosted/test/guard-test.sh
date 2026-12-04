@@ -12,7 +12,7 @@ bad() { echo "FAIL $1"; fail=1; }
 fresh() { psql -X -q -d postgres -c "drop database if exists $1" -c "create database $1" >/dev/null && psql -X -q -d "$1" -f "$D/test/stub-supabase.sql" >/dev/null 2>&1; }
 mig() { # db, env vars...
   local db=$1; shift
-  ( cd "$R" && env -i PATH="$PATH" HOME="$HOME" "$@" POSTGRES_URL="postgres://${PGUSER:-postgres}@localhost:$PGP/$db" node --disable-warning=ExperimentalWarning scripts/migrate-hosted.js --force ) 2>&1
+  ( cd "$R" && env -i PATH="$PATH" HOME="$HOME" "$@" POSTGRES_URL="postgres://${PGUSER:-postgres}${PGPASSWORD:+:$PGPASSWORD}@localhost:$PGP/$db" node --disable-warning=ExperimentalWarning scripts/migrate-hosted.js --force ) 2>&1
 }
 label() { psql -X -tA -d "$1" -c "select value from tt_instance where key='env'" 2>/dev/null; }
 

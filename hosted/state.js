@@ -6,7 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { syncDrift, reindexStep } from '../server/db.js';
+import { syncDrift, reindexStep, reindexAll, openDb, setMeta, SCHEMA } from '../server/db.js';
+import { loadPack } from './pack-sqlite.js';
 
 const toSql = (iso) => (iso ? new Date(iso).toISOString().slice(0, 19).replace('T', ' ') : null); // Postgres -> sqlite (UTC)
 const toIso = (s) => (s ? s.replace(' ', 'T') + 'Z' : null); // sqlite (UTC) -> Postgres
@@ -19,6 +20,23 @@ export function openWorking(templatePath) {
   fs.copyFileSync(templatePath, file);
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;');
+  return { db, close() { try { db.close(); } catch {} for (const f of [file, file + '-journal', file + '-wal', file + '-shm']) fs.rmSync(f, { force: true }); } };
+}
+
+/** Create the tables (if missing) and fill an empty engine database from a pack. Works on node:sqlite and on the browser's SQLite WASM adapter. */
+export function fillFromPack(db, pack) {
+  db.exec(SCHEMA);
+  loadPack(db, pack);
+  setMeta(db, 'badges_seeded', 'hosted'); setMeta(db, 'm_status_done_v2', 'hosted'); // same as hosted/content.db
+  reindexAll(db);
+}
+
+/** The same private working copy, but built from a tutorial pack (any tutorial except the built-in one, which has a ready-made file). */
+export function openWorkingFromPack(pack) {
+  const file = path.join(os.tmpdir(), `tt-${randomUUID()}.db`);
+  const db = openDb(file);
+  db.exec('PRAGMA journal_mode = MEMORY; PRAGMA synchronous = OFF; PRAGMA foreign_keys = ON;');
+  fillFromPack(db, pack);
   return { db, close() { try { db.close(); } catch {} for (const f of [file, file + '-journal', file + '-wal', file + '-shm']) fs.rmSync(f, { force: true }); } };
 }
 

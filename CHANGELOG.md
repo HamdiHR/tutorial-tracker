@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.54.0 (2026-12-03)
+
+### Features
+- production backup and restore scripts and a rehearsal of the migration on a copy of real data
+
+## 0.53.0 (2026-12-03)
+
+### Features
+- v1.0 phase 3c: import from a web address (allowlisted server fetch), sample and blank templates
+
+## 0.52.0 (2026-12-03)
+
+### Features
+- v1.0 phase 3b-2: review editor in the import screen (rename, delete, reorder, merge, reading-only, edit step text with safe preview, undo)
+
+## 0.51.0 (2026-12-02)
+
+### Features
+- v1.0 phase 3b: deterministic markdown importer, create-tutorial (tt_create_tutorial, POST /api/tutorials) and import screen
+
+## 0.50.1 (2026-12-02)
+
+### Fixes
+- escape text after raw-HTML tags in markdown, block protocol-relative links, https-only images, plain-text fallback for symbol-flooded text; add hostile-markdown tests (unit and browser)
+
+## 0.50.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2c: per-tutorial offline (device copy, pack cache, engine built from the pack in the worker, outbox ops carry their tutorial)
+
+### Fixes
+- run test files one at a time; the two database test files cleared each other's rows on runners with more cores
+
+## 0.49.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2b: Library, tutorial switcher and per-tutorial client API (other tutorials work online)
+
+## 0.48.0 (2026-12-01)
+
+### Features
+- v1.0 phase 2a server: /api/t/<tutorial>/..., library list, content built from stored packs
+
+## 0.47.0 (2026-11-30)
+
+### Features
+- v1.0 phase 1 data model: tutorials, packs, per-tutorial progress, parity test
+
+## 0.46.2 (2026-11-30)
+
+### Fixes
+- refused migration shows each URL's user and host (never passwords)
+- guard test passes the database password (CI Postgres requires one)
+
+## 0.46.1 (2026-11-30)
+
+### Fixes
+- environment guard names the variable that points at the production project
+
 ## 0.46.0 (2026-11-29)
 
 ### Features

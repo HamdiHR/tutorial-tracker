@@ -66,7 +66,7 @@ Then open the staging URL, sign in with the owner email and the temporary passwo
 ## Promoting staging to production
 
 1. Make sure staging works (checklist of the phase, tests green on `staging`).
-2. **Before a promotion that contains a SQL migration:** take a backup of production (Claude gives the exact steps at that moment), and rehearse the migration on staging with a copy of real data.
+2. **Before a promotion that contains a SQL migration:** take a backup of production with `scripts/backup-production.js` (below) and rehearse the migration on a copy of real data with `hosted/test/rehearse.sh` (below). Take a fresh backup again on the day of the merge.
 3. Open the pull request `staging` -> `main`. CI runs. Merge.
 4. Vercel deploys production. In the build log look for `environment guard ok (production: ...)`.
 5. Look at the live site. Anything wrong: use the rollback below.
@@ -79,4 +79,26 @@ Fix on a branch from `main`, pull request into `main`, then merge `main` into `s
 ## Rollback
 
 - **Code:** Vercel -> Deployments -> choose the previous good production deployment -> **Instant Rollback** (or Promote). This changes only the code, not the database.
-- **Database:** early migrations in this project are additive, so the older code keeps working with the newer database. Migrations that change existing tables get their own written rollback plan before they are promoted.
+- **Database:** early migrations in this project are additive, so the older code keeps working with the newer database (the old function names are kept as wrappers). Migration `005` changes existing tables once and cannot be undone in place: the way back is the backup, see below.
+
+## Backup and restore (production data)
+
+The Supabase free plan has no automatic backups, so we make our own: one JSON file with every `tt_*` table (progress, notes, dates, activity, settings, people's e-mail addresses). **File contents (images, attachments) are not included**, only their names. The file is personal data: it is git-ignored (`tutorial-tracker-backup-*.json`), never commit or share it.
+
+```bash
+# in the repository folder, once: npm install
+BACKUP_DB_URL='<connection string>' node scripts/backup-production.js          # writes tutorial-tracker-backup-<date>.json, read-only
+```
+The connection string is Vercel -> project -> Settings -> Environment Variables -> `POSTGRES_URL` (Production; the pooler address works on any network) or `POSTGRES_URL_NON_POOLING` (direct; needs IPv6). It is a secret: paste it only into the terminal command, never into a file, chat or commit.
+
+**Restore** (destructive: with `--replace` it empties the app's tables first, so anything saved after the backup is lost; it refuses unless you name the host):
+```bash
+RESTORE_DB_URL='<connection string>' node scripts/restore-backup.js <backup.json> --confirm-host=<host of that string> --replace
+```
+It runs in one transaction (all or nothing), keeps `updated_at` and the ids, and puts a backup made **before** the tutorials migration back into a migrated database (rows belong to tutorial #1). Use it when data looks wrong right after a promotion; stop using the app first.
+
+**Rehearsal on a copy of real data** (local, nothing touches Supabase): `PGHOST=/tmp PGPORT=5544 PGUSER=postgres bash hosted/test/rehearse.sh <backup.json>` restores the backup into a database with today's production schema, records what every person sees and a checksum of every table, runs the real build scripts as a production build does (environment guard, migration twice, built-in pack), and compares. It prints PASS/DIFF lines and exits 1 on any DIFF.
+
+
+## Vercel's Supabase connection can override your staging variables (learned the hard way)
+If a staging build is refused with "points at the production project" even though your Preview variables are correct, open the team's **Storage** (or Integrations) page, click the Supabase resource, then **Projects → tutorial-tracker → Configure**. Under **Environments** keep only Production and Development, and untick **Preview** under "Supabase Preview Branch". Otherwise the connection puts the production database into every Preview build, and the guard (rightly) refuses it.

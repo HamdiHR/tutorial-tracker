@@ -3,13 +3,14 @@ import { S, sprintLabel, sprintName, shortId } from './state.js';
 import { api } from './api.js';
 import { openSearch } from './search.js';
 import { levelUp } from './fx.js';
+import { switcher } from './tutorials.js';
 
 const dot = (status) => h('i', { class: 'dot ' + status, title: status });
 
 let lastSig = '';
 /** Cheap fingerprint of everything the sidebar shows, so unchanged data never rebuilds the tree. */
 function signature(ov, route) {
-  let s = route + '|' + S.activeTicket + '|' + ov.player.xp + '|' + ov.player.unlocked + '|' + ov.driftOpen + '|';
+  let s = route + '|' + (S.tutorial?.id || '') + '|' + (S.library?.length || 0) + '|' + S.activeTicket + '|' + ov.player.xp + '|' + ov.player.unlocked + '|' + ov.driftOpen + '|';
   for (const sp of ov.sprints) {
     s += sp.id + ':' + sp.done + '/' + sp.total + (sp.complete ? 'c' : '');
     for (const t of sp.items) s += t.status[0] + t.done + (t.upstream ? 'u' : '');
@@ -21,7 +22,7 @@ function signature(ov, route) {
 export function renderSidebar() {
   const root = document.getElementById('side');
   const ov = S.overview;
-  if (!ov) return;
+  if (!ov) { if (location.hash.startsWith('#/library')) root.replaceChildren(h('div', { class: 'brand' }, h('strong', {}, 'Tutorial Tracker')), switcher()); return; }
   const route = (location.hash.slice(1) || '/').split('/')[1] || '';
   const sig = signature(ov, route);
   if (sig === lastSig && root.firstChild) return;
@@ -42,7 +43,9 @@ export function renderSidebar() {
     link('#/manage', 'manage', '☑', 'Manage progress'),
     link('#/achievements', 'achievements', '✦', 'Achievements', h('span', { class: 'badge soft' }, `${pl.unlocked}/${pl.total}`)),
     link('#/drift', 'drift', '⚑', 'Drift inbox', ov.driftOpen ? h('span', { class: 'badge' }, ov.driftOpen) : null),
-    link('#/settings', 'settings', '⚙', 'Settings'));
+    link('#/settings', 'settings', '⚙', 'Settings'),
+    S.hosted ? link('#/library', 'library', '▤', 'Library', null) : null,
+    S.hosted ? link('#/import', 'import', '＋', 'Create a tutorial') : null);
 
   const tree = h('div', { class: 'tree' });
   const currentSprint = ov.sprints.find((sp) => sp.items.some((t) => t.id === S.activeTicket))?.id;
@@ -61,6 +64,7 @@ export function renderSidebar() {
   const scroll = root.querySelector('.tree')?.scrollTop ?? 0;
   root.replaceChildren(
     h('div', { class: 'brand' }, h('span', { class: 'logo' }, '▤'), h('strong', {}, 'Tutorial Tracker'), __APP_ENV__ === 'staging' ? h('span', { class: 'env-tag', title: 'Staging: a test copy with its own database' }, 'STAGING') : null, h('span', { class: 'ver', title: `Version ${__APP_VERSION__} · build ${__APP_BUILD__}` }, 'v' + __APP_VERSION__.split('.').slice(0, 2).join('.'))),
+    switcher(),
     player,
     h('button', { class: 'search-btn', onClick: openSearch }, h('span', {}, 'Search'), h('kbd', {}, 'Ctrl K')),
     nav,

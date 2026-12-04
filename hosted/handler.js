@@ -5,17 +5,23 @@
 import { createApi, HttpError } from '../server/api.js';
 import { bulk } from '../server/progress.js';
 import { award } from '../server/badges.js';
-import { openWorking, hydrate, extract, diff, textHash } from './state.js';
+import { openWorking, openWorkingFromPack, hydrate, extract, diff, textHash } from './state.js';
+import { validatePack, canonicalJson } from './pack.js';
+import { createHash } from 'node:crypto';
+import { fetchMarkdown, ImportUrlError } from './import-url.js';
 
+const BUILTIN = '00000000-0000-4000-8000-000000000001'; // tutorial #1: has a ready-made content file, and old app calls without a tutorial mean this one
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
-export function createHosted({ env = process.env, contentPath, fetchImpl = fetch, version = '0.0.0', build = '' }) {
+export function createHosted({ env = process.env, contentPath, fetchImpl = fetch, importFetch = fetch, version = '0.0.0', build = '' }) {
   const base = (env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
   const anon = env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || env.NEXT_PUBLIC_SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY || '';
   const service = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_SECRET_KEY || '';
   const siteUrl = (env.SITE_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : '')).replace(/\/$/, '');
   const cfg = { version, hosted: true, dataDir: '', dbPath: '', contentDir: '', exportDir: '' };
   const verified = new Map();
+  const packs = new Map(); // `${tutorialId}:${version}` -> pack. A version never changes, so this is safe to keep; only reached after tt_state proved the person follows the tutorial.
 
   const configured = () => { if (!base || !anon) throw new HttpError(503, 'Hosting is not configured (missing Supabase settings).'); };
   async function call(method, pathQuery, { key, bearer, body, headers = {} } = {}) {
@@ -43,7 +49,9 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
   }
   const rpc = async (name, args, token) => {
     const r = await call('POST', `/rest/v1/rpc/${name}`, { key: anon, bearer: token, body: args });
+    if (r.status === 403 && /not following this tutorial/i.test(JSON.stringify(r.data))) throw new HttpError(403, 'You are not following this tutorial.'); // a wall around one tutorial, not a sign-in problem
     if (r.status === 401 || r.status === 403) throw new HttpError(401, 'Please sign in again.');
+    if (r.status === 400 && name === 'tt_create_tutorial' && typeof r.data?.message === 'string') throw new HttpError(400, r.data.message.slice(0, 300)); // limits and checks written for people
     if (!r.ok) { console.error(`rpc ${name} failed`, r.status, JSON.stringify(r.data)?.slice(0, 300)); throw new HttpError(502, name.startsWith('tt_apply') ? 'Could not save your changes. Try again.' : 'Could not load your data. Try again.'); }
     return r.data;
   };
@@ -98,10 +106,30 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
     }
     return n;
   }
-  async function withUser(token, write, fn, opId, opTime, base, info) {
-    const state = await rpc('tt_state', { p_days: 400 }, token);
+  /** tt_state for the app's tutorial #1 (old shape, no argument) or for a named tutorial. */
+  const stateRpc = (token, days, tutorialId) => rpc('tt_state', tutorialId ? { p_days: days, p_tutorial: tutorialId } : { p_days: days }, token);
+  /** A private working copy of the tutorial's content: the ready-made file for #1, otherwise built from the stored pack (checked again here: a stored pack is data, not code). */
+  async function openContent(token, tutorialId, state) {
+    if (!tutorialId || tutorialId === BUILTIN) return openWorking(contentPath);
+    const version = state?.tutorial?.pinned_version || state?.tutorial?.latest_version;
+    if (!version) throw new HttpError(409, 'This tutorial has no content yet.');
+    const key = `${tutorialId}:${version}`;
+    let pack = packs.get(key);
+    if (!pack) {
+      const got = await rpc('tt_get_pack', { p_tutorial: tutorialId }, token);
+      if (!got?.pack) throw new HttpError(409, 'This tutorial has no content yet.');
+      const v = validatePack(got.pack);
+      if (!v.ok) { console.error('stored pack failed validation', tutorialId, got.version, v.errors.slice(0, 3)); throw new HttpError(500, 'This tutorial\'s content is damaged.'); }
+      pack = got.pack;
+      if (packs.size >= 20) packs.delete(packs.keys().next().value);
+      packs.set(`${tutorialId}:${got.version}`, pack);
+    }
+    return openWorkingFromPack(pack);
+  }
+  async function withUser(token, write, fn, opId, opTime, base, info, tutorialId) {
+    const state = await stateRpc(token, 400, tutorialId);
     if (!state?.profile) throw new HttpError(403, 'This account has not been invited.');
-    const work = openWorking(contentPath);
+    const work = await openContent(token, tutorialId, state);
     try {
       hydrate(work.db, state);
       const before = extract(work.db);
@@ -111,7 +139,8 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
         const d = diff(work.db, before, extract(work.db));
         if (d && opTime) retime(d, before, opTime);
         if (d && base && info) info.conflicts = resolve(d, state, base, opTime);
-        if (d) await (opId ? rpc('tt_apply_v2', { p: d, p_op: opId }, token) : rpc('tt_apply', { p: d }, token)); // with an operation id a retried save is applied at most once
+        const scope = tutorialId ? { p_tutorial: tutorialId } : {};
+        if (d) await (opId ? rpc('tt_apply_v2', { p: d, p_op: opId, ...scope }, token) : rpc('tt_apply', { p: d, ...scope }, token)); // with an operation id a retried save is applied at most once
       }
       return out;
     } finally { work.close(); }
@@ -121,7 +150,7 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
 
   async function handle(method, url, headers, body) {
     const u = new URL(url, 'http://x');
-    const p = u.pathname.replace(/\/+$/, '') || '/';
+    let p = u.pathname.replace(/\/+$/, '') || '/';
     if (p === '/api/health') return { status: 200, json: { ok: true, hosted: true } };
     configured();
     if (p === '/api/config' && method === 'GET') return { status: 200, json: { hosted: true, supabaseUrl: base, anonKey: anon, version, build } };
@@ -129,6 +158,38 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
     const token = /^Bearer (.+)$/i.exec(String(headers.authorization || headers.Authorization || ''))?.[1];
     if (!token) throw new HttpError(401, 'Please sign in.');
     const user = await who(token);
+
+    // /api/t/<tutorialId>/<same routes as before>: the same app API, on one tutorial. Without the prefix everything means tutorial #1 (so the live app keeps working).
+    let tutorialId = null;
+    const tm = /^\/api\/t\/([^/]+)(\/.*)?$/.exec(p);
+    if (tm) {
+      if (!UUID.test(tm[1])) throw new HttpError(404, 'Unknown tutorial.');
+      const rest = tm[2] || '/';
+      if (/^\/(me|onboarding|admin|config|health|tutorials|t)(\/|$)/.test(rest) || rest === '/') throw new HttpError(404, 'Unknown endpoint');
+      tutorialId = tm[1].toLowerCase();
+      p = '/api' + rest;
+    }
+    // The tutorials I follow (library home, switcher). Only my own enrolments, through my token.
+    if (p === '/api/tutorials' && method === 'GET' && !tutorialId) {
+      const lib = await rpc('tt_library', {}, token);
+      return { status: 200, json: { tutorials: Array.isArray(lib) ? lib : [] } };
+    }
+
+    // Create a tutorial from a pack (the importer built it in the browser; it is checked again here, so nothing invalid is ever stored).
+    if (p === '/api/tutorials' && method === 'POST' && !tutorialId) {
+      const pack = body?.pack;
+      const v = validatePack(pack);
+      if (!v.ok) throw new HttpError(400, `This tutorial cannot be saved: ${v.errors.slice(0, 3).join(' ')}`);
+      const hash = createHash('sha256').update(canonicalJson(pack)).digest('hex');
+      const made = await rpc('tt_create_tutorial', { p_title: pack.title, p_description: pack.description || '', p_lang: pack.lang || 'en', p_pack: pack, p_hash: hash }, token);
+      return { status: 201, json: made };
+    }
+
+    // Fetch a markdown file for the importer (allowlisted file hosts only; see import-url.js). Needs a signed-in person, stores nothing.
+    if (p === '/api/import-url' && method === 'POST' && !tutorialId) {
+      try { return { status: 200, json: await fetchMarkdown(body?.url, { fetchImpl: importFetch }) }; }
+      catch (e) { if (e instanceof ImportUrlError) throw new HttpError(400, e.message); throw e; }
+    }
 
     if (p === '/api/me' && method === 'GET') {
       return { status: 200, json: await withUser(token, false, (_a, _d, st) => ({ id: user.id, email: user.email, role: st.profile.role, onboarded: !!st.profile.start_mode, start: { mode: st.profile.start_mode, ticket: st.profile.start_ticket, markedPrevious: !!st.profile.marked_previous } })) };
@@ -195,9 +256,15 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
 
     // The person's saved state (what tt_state returns), for the in-browser engine. Only their own rows: the call uses their token.
     if (p === '/api/state' && method === 'GET') {
-      const st = await rpc('tt_state', { p_days: 400 }, token);
+      const st = await stateRpc(token, 400, tutorialId);
       if (!st?.profile) throw new HttpError(403, 'This account has not been invited.');
       return { status: 200, json: st };
+    }
+    // The content of one tutorial I follow (the version I pinned), for the in-browser engine. Immutable per version, so the browser keeps it.
+    if (p === '/api/pack' && method === 'GET' && tutorialId) {
+      const got = await rpc('tt_get_pack', { p_tutorial: tutorialId }, token);
+      if (!got?.pack) throw new HttpError(404, 'This tutorial has no content yet.');
+      return { status: 200, json: got };
     }
     // Restore from a backup file made by "Export my data": the rows in the file overwrite the current ones. Only the person's own rows (their token),
     // only steps that exist in the tutorial, activity history is not restored (it would double up).
@@ -206,9 +273,9 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       const st = body?.state;
       if (!st || !Array.isArray(st.steps) || !Array.isArray(st.tickets)) throw new HttpError(400, 'This file is not a Tutorial Tracker backup.');
       if (st.steps.length > 20000 || st.tickets.length > 5000) throw new HttpError(400, 'This backup is too large.');
-      const cur = await rpc('tt_state', { p_days: 1 }, token);
+      const cur = await stateRpc(token, 1, tutorialId);
       if (!cur?.profile) throw new HttpError(403, 'This account has not been invited.');
-      const work = openWorking(contentPath);
+      const work = await openContent(token, tutorialId, cur);
       let payload;
       try {
         const hasStep = work.db.prepare('SELECT 1 FROM steps WHERE ticket_id=? AND key=?'), hasTicket = work.db.prepare('SELECT 1 FROM tickets WHERE id=?');
@@ -220,10 +287,10 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
         payload = { steps: { set: steps, del: [] }, tickets: { set: tickets, del: [] }, meta: { set: meta, del: [] } };
         info_restored = { steps: steps.length, tickets: tickets.length, skipped: st.steps.length - steps.length };
       } finally { work.close(); }
-      await rpc('tt_apply', { p: payload }, token);
+      await rpc('tt_apply', tutorialId ? { p: payload, p_tutorial: tutorialId } : { p: payload }, token);
       return { status: 200, json: { ok: true, ...info_restored } };
     }
-    if (p === '/api/info') return { status: 200, json: await withUser(token, false, (api) => ({ version, build, hosted: true, sprints: api('GET', '/api/overview', new URLSearchParams(), {}).sprints.map((s) => ({ id: s.id, title: s.title })) })) };
+    if (p === '/api/info') return { status: 200, json: await withUser(token, false, (api) => ({ version, build, hosted: true, sprints: api('GET', '/api/overview', new URLSearchParams(), {}).sprints.map((s) => ({ id: s.id, title: s.title })) }), undefined, undefined, undefined, undefined, tutorialId) };
     if (/^\/api\/(import|export)/.test(p)) throw new HttpError(404, 'Not available in the hosted version.');
     if (!p.startsWith('/api/')) throw new HttpError(404, 'Not found');
 
@@ -236,7 +303,7 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
     let opBase = null;
     if (opId && headers['x-op-base']) { try { opBase = JSON.parse(String(headers['x-op-base'])); } catch {} }
     const info = { conflicts: 0 };
-    const out = await withUser(token, write, (api) => api(method === 'HEAD' ? 'GET' : method, p, u.searchParams, body || {}), opId, opTime, opBase, info);
+    const out = await withUser(token, write, (api) => api(method === 'HEAD' ? 'GET' : method, p, u.searchParams, body || {}), opId, opTime, opBase, info, tutorialId);
     return { status: 200, json: out, headers: info.conflicts ? { 'x-conflicts': String(info.conflicts) } : undefined };
   }
 

@@ -28,6 +28,8 @@ test('an unlabelled empty database becomes the build environment, an unlabelled 
 test('a staging build never accepts a URL of the production project, whatever the label says', () => {
   const urls = ['postgres://postgres.abcprod123:pw@pooler.example:5432/postgres', 'https://stagingref.supabase.co'];
   assert.equal(decide({ expected: 'staging', dbLabel: 'staging', hasData: false, urls, prodRef: 'ABCPROD123' }).ok, false);
+  const named = decide({ expected: 'staging', dbLabel: 'staging', hasData: false, urls: [{ name: 'POSTGRES_URL', value: urls[0] }, { name: 'SUPABASE_URL', value: urls[1] }], prodRef: 'abcprod123' });
+  assert.match(named.reason, /POSTGRES_URL points/); assert.doesNotMatch(named.reason, /abcprod123|pw@/);
   assert.equal(decide({ expected: 'staging', dbLabel: 'staging', hasData: false, urls: ['https://stagingref.supabase.co'], prodRef: 'abcprod123' }).ok, true);
   assert.equal(decide({ expected: 'production', dbLabel: 'production', hasData: true, urls, prodRef: 'abcprod123' }).ok, true);
 });

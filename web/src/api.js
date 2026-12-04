@@ -10,7 +10,15 @@ const authHeaders = async () => {
 /** Every mutation answers with the badges it just unlocked; one handler celebrates them. */
 export const setUnlockHandler = (fn) => (onUnlocked = fn);
 
+// The tutorial the person is working in (hosted app). null = tutorial #1, which keeps the original unscoped routes.
+let tutorialId = null;
+export const setTutorial = (id) => { tutorialId = id || null; engine.setTutorial(tutorialId); };
+export const activeTutorialId = () => tutorialId;
+const ACCOUNT = /^\/api\/(me|onboarding|admin|config|health|tutorials|t)(\/|$|\?)/;
+const scope = (url) => (tutorialId && tokenProvider && url.startsWith('/api/') && !ACCOUNT.test(url) ? `/api/t/${tutorialId}${url.slice(4)}` : url);
+
 async function req(method, url, body) {
+  url = scope(url); // every tutorial except #1 has its own routes; the engine (device copy, outbox) follows the open tutorial
   if (tokenProvider && method === 'GET') { const local = await engine.read(url); if (local !== undefined) return local; } // hosted: answered by the local engine when it is ready
   if (!tokenProvider || method === 'GET') return serverReq(method, url, body);
   // Hosted writes carry an operation id, so a retry (after a dropped connection) is applied at most once.
@@ -70,7 +78,7 @@ export const api = {
   resume: (ticketId, stepId) => req('POST', '/api/resume', { ticketId, stepId }),
   resumeKeepalive: async (ticketId, stepId) => {
     const headers = { 'content-type': 'application/json', ...(await authHeaders().catch(() => ({}))) };
-    return fetch('/api/resume', { method: 'POST', keepalive: true, headers, body: JSON.stringify({ ticketId, stepId }) }).catch(() => {});
+    return fetch(scope('/api/resume'), { method: 'POST', keepalive: true, headers, body: JSON.stringify({ ticketId, stepId }) }).catch(() => {});
   },
   search: (q) => req('GET', `/api/search?q=${encodeURIComponent(q)}`),
   drift: (state) => req('GET', `/api/drift?state=${state}`),
@@ -92,6 +100,9 @@ export const api = {
   config: () => fetch('/api/config').then((r) => { if (!r.ok) return { hosted: false }; return r.json().then((c) => { try { if (c.hosted) localStorage.setItem('tt.cfg', JSON.stringify(c)); } catch {} return c; }); })
     .catch(() => { let c = null; try { c = JSON.parse(localStorage.getItem('tt.cfg') || 'null'); } catch {} if (c?.hosted) return c; const e = new Error('Cannot reach the server. Check your connection.'); e.network = true; throw e; }),
   me: () => req('GET', '/api/me'),
+  library: () => req('GET', '/api/tutorials'),
+  importUrl: (url) => serverReq('POST', '/api/import-url', { url }), // the server fetches the file (allowlisted hosts only); needs the connection
+  createTutorial: (pack) => serverReq('POST', '/api/tutorials', { pack }), // straight to the server: creating needs the connection and is not part of the offline outbox
   onboard: (body) => req('POST', '/api/onboarding', body),
   people: () => req('GET', '/api/admin/people'),
   invite: (email) => req('POST', '/api/admin/invite', { email }),
