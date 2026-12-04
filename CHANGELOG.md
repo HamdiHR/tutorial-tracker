@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.54.0 (2026-12-03)
+
+### Features
+- production backup and restore scripts and a rehearsal of the migration on a copy of real data
+
 ## 0.53.0 (2026-12-03)
 
 ### Features
