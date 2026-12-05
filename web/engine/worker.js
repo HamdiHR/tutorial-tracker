@@ -50,7 +50,10 @@ async function same({ state }) {
   try {
     hydrate(tmp, state || {});
     const a = extract(tmp), b = extract(db);
-    const fp = (x) => JSON.stringify(['steps', 'tickets', 'meta', 'badges'].map((k) => [...x[k].entries()].sort((m, n) => (m[0] < n[0] ? -1 : 1))));
+    // done_at is stamped by each side's own clock at 1-second precision (server when it handles the write,
+    // this device when it replays it), so it can differ by a second without any other device being involved.
+    const strip = (k, v) => (k === 'steps' && v && typeof v === 'object' ? { ...v, done_at: null } : v);
+    const fp = (x) => JSON.stringify(['steps', 'tickets', 'meta', 'badges'].map((k) => [...x[k].entries()].map(([id, v]) => [id, strip(k, v)]).sort((m, n) => (m[0] < n[0] ? -1 : 1))));
     return { same: fp(a) === fp(b) };
   } finally { odb.close(); }
 }
