@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { PROVIDERS, buildCompletion, parseCompletion, httpError, send, complete, completeJson, extractJson, listModels, testKey, AiError } from '../web/src/ai/providers.js';
+import { pickModel, PROVIDERS, buildCompletion, parseCompletion, httpError, send, complete, completeJson, extractJson, listModels, testKey, AiError } from '../web/src/ai/providers.js';
 
 const KEY = 'sk-test-SECRET-123';
 const msgs = [{ role: 'system', content: 'Be strict.' }, { role: 'user', content: 'Hello' }];
@@ -118,8 +118,21 @@ test('listModels and testKey per provider', async () => {
   assert.deepEqual(await listModels({ provider: 'gemini', key: KEY }, { fetchImpl }), ['gem-1']);
   assert.deepEqual(await listModels({ provider: 'openrouter', key: KEY }, { fetchImpl }), ['a/b:free']);
   assert.deepEqual(await listModels({ provider: 'anthropic', key: KEY }, { fetchImpl }), ['claude-x']);
-  assert.equal((await testKey({ provider: 'gemini', key: KEY }, { fetchImpl })).model, PROVIDERS.gemini.defaultModel);
+  assert.equal((await testKey({ provider: 'gemini', key: KEY }, { fetchImpl })).model, 'gem-1'); // default is not in this key's list, so one from the list is used
   assert.equal((await testKey({ provider: 'openrouter', key: KEY }, { fetchImpl })).model, 'a/b:free');
-  assert.equal((await testKey({ provider: 'anthropic', key: KEY }, { fetchImpl })).model, PROVIDERS.anthropic.defaultModel);
+  assert.equal((await testKey({ provider: 'anthropic', key: KEY }, { fetchImpl })).model, 'claude-x');
   await assert.rejects(testKey({ provider: 'gemini', key: KEY }, { fetchImpl: async () => reply(401, '{"error":{"message":"API key not valid"}}') }), (e) => e instanceof AiError && e.kind === 'auth' && !e.message.includes(KEY));
+});
+
+test('a retired model is replaced by a current one from the key\'s own list', async () => {
+  const fetchImpl = async (url, init) => {
+    if (url.includes('/v1beta/models?')) return reply(200, { models: ['gemini-2.5-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-flash-preview-x', 'gemini-3.5-pro'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) });
+    const model = decodeURIComponent(url.match(/models\/([^:]+):/)[1]);
+    if (model === 'gemini-2.5-flash') return reply(404, { error: { message: 'no longer available' } });
+    return reply(200, { candidates: [{ content: { parts: [{ text: '{"ok":true}' }] } }] });
+  };
+  assert.equal((await testKey({ provider: 'gemini', key: KEY, model: 'gemini-2.5-flash' }, { fetchImpl })).model, 'gemini-3.5-flash-lite');
+  assert.equal(pickModel('gemini', ['gemini-2.5-flash', 'gemini-3.5-flash', 'gemini-3.5-pro']), 'gemini-3.5-flash');
+  assert.equal(pickModel('gemini', []), '');
+  assert.equal(pickModel('anthropic', ['a', 'b']), 'a');
 });
