@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.55.1 (2026-12-05)
+
+### Fixes
+- AI test picks a current model when the default is retired (Gemini 2.5 flash refused for new users)
+
 ## 0.55.0 (2026-12-05)
 
 ### Features

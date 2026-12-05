@@ -6,7 +6,7 @@ export const PROVIDERS = {
   gemini: {
     label: 'Google Gemini (free tier available)',
     host: 'https://generativelanguage.googleapis.com',
-    defaultModel: 'gemini-2.5-flash',
+    defaultModel: 'gemini-3.5-flash-lite',
     keyHelp: 'Create a key in Google AI Studio (aistudio.google.com, "Get API key"). The free tier needs no card.',
   },
   openrouter: {
@@ -163,12 +163,31 @@ export async function listModels(cfg, opts = {}) {
   return (b.data || []).map((m) => m.id);
 }
 
+/** Best guess from a model list: for Gemini the newest cheap "flash-lite", then "flash"; otherwise the first. */
+export function pickModel(provider, models) {
+  if (!models.length) return '';
+  if (provider !== 'gemini') return models[0];
+  const ver = (m) => Number((m.match(/gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+  const best = (re) => models.filter((m) => re.test(m) && !/preview|exp|image|tts|live|thinking|audio/.test(m)).sort((a, b) => ver(b) - ver(a))[0];
+  return best(/flash-lite/) || best(/flash/) || models[0];
+}
+
 /** "Test my key": lists models, then asks for a tiny JSON answer with the chosen model. */
 export async function testKey(cfg, opts = {}) {
   const models = await listModels(cfg, opts);
-  const model = cfg.model || PROVIDERS[cfg.provider].defaultModel || models[0];
+  // Model names are retired often: if the chosen one is not offered to this key any more, pick a current one from the list.
+  let model = cfg.model || PROVIDERS[cfg.provider].defaultModel;
+  if (models.length && !models.includes(model)) model = pickModel(cfg.provider, models) || model;
   if (!model) throw new AiError('bad_request', 'The key works, but pick a model.');
-  const v = await completeJson({ ...cfg, model }, [{ role: 'user', content: 'Reply with exactly this JSON and nothing else: {"ok":true}' }], { ...opts, maxTokens: 64 });
+  const ask = (m) => completeJson({ ...cfg, model: m }, [{ role: 'user', content: 'Reply with exactly this JSON and nothing else: {"ok":true}' }], { ...opts, maxTokens: 64 });
+  let v;
+  try { v = await ask(model); }
+  catch (e) {
+    // a model that is listed but refused (retired, or not open to this key): try the best other one once
+    const other = e.kind === 'bad_request' ? pickModel(cfg.provider, models.filter((m) => m !== model)) : '';
+    if (!other) throw e;
+    model = other; v = await ask(model);
+  }
   if (v?.ok !== true) throw new AiError('bad_output', 'The model answered, but not as asked. Try another model.');
   return { models, model };
 }

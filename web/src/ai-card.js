@@ -60,6 +60,7 @@ export function aiCard(sec) {
       const k = await keyNow(); remember();
       const r = await testKey({ ...current(), key: k });
       models.replaceChildren(...r.models.slice(0, 200).map((m) => h('option', { value: m })));
+      model.value = r.model; remember();
       say(`The key works with ${r.model}. ${r.models.length} model${r.models.length === 1 ? '' : 's'} available.`);
     } catch (e) { say(e.message, true); } finally { busy(false); }
   } }, 'Test my key');
