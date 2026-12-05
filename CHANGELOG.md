@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.55.0 (2026-12-05)
+
+### Features
+- AI key vault, provider adapters (Gemini, OpenRouter, Anthropic) and Test my key (phase 4a)
+
 ## 0.54.1 (2026-12-05)
 
 ### Fixes
