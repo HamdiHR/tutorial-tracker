@@ -638,3 +638,5 @@ body.drawer-open { overflow: hidden; }
 .imp-urlrow{display:flex;gap:8px;margin:8px 0}
 .imp-url{flex:1;min-width:0}
 .imp-tpl{width:100%;margin:0 0 4px}
+.col.gap { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
+p.err { color: var(--bad, #f87171); }
