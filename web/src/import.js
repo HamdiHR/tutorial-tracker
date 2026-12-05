@@ -10,6 +10,7 @@ import { validatePack } from '../../hosted/pack.js';
 import { ensureMd, renderMarkdown } from './md.js';
 import { initTutorials, openTutorial } from './tutorials.js';
 import { TEMPLATES } from './templates.js';
+import { aiPanel } from './import-ai.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -23,6 +24,7 @@ export async function importView(root) {
   let edits = [];
   const open = new Set(), shown = new Map(); // which sprints/tickets are expanded, how many tickets of a sprint are listed
   let textEditing = null; // "ticketId|stepKey" while a step's text is being edited
+  let aiRes = null; // {pack, report} when the AI structured the current text; replaces the automatic import until "Back to automatic"
   const sel = { sprint: 'auto', ticket: 'auto', step: 'auto' };
   const title = h('input', { type: 'text', placeholder: 'Title (taken from the document)', class: 'imp-title', spellcheck: false });
   const area = h('textarea', { class: 'imp-text', rows: 12, placeholder: 'Paste your markdown here…', spellcheck: false });
@@ -33,9 +35,12 @@ export async function importView(root) {
   const urlBtn = h('button', { class: 'btn', type: 'button', onClick: fetchUrl }, 'Fetch');
   const tplSel = h('select', { class: 'imp-tpl', 'aria-label': 'Start from a sample or template', onChange: useTemplate },
     h('option', { value: '' }, 'Start from a sample or template…'), TEMPLATES.map((t) => h('option', { value: t.id }, t.label)));
+  const ai = aiPanel({ getText: () => text, getTitle: () => title.value.trim(),
+    onResult: (r) => { aiRes = r; edits = []; open.clear(); shown.clear(); textEditing = null; notice = ''; render(); },
+    onReset: () => { aiRes = null; edits = []; open.clear(); shown.clear(); notice = ''; render(); } });
   const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, 'Create tutorial');
   const levelSel = (key, label) => h('label', { class: 'imp-sel' }, h('span', {}, label),
-    h('select', { onChange: (e) => { sel[key] = e.target.value; startOver(); run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
+    h('select', { onChange: (e) => { if (aiRes) { notice = 'Heading levels do not apply to a structure made by the AI. Press "Back to automatic structure" first.'; render(); return; } sel[key] = e.target.value; startOver(); run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
 
   const opts = () => {
     const structure = {};
@@ -44,7 +49,7 @@ export async function importView(root) {
   };
   /** The importer's result with all edits applied and the report recomputed for what will really be saved. */
   function build() {
-    const r = importMarkdown(text, opts());
+    const r = aiRes ? aiBase() : importMarkdown(text, opts());
     if (!r.pack) return r;
     const a = applyEdits(r.pack, edits);
     if (a.dropped) edits = a.edits;
@@ -54,7 +59,14 @@ export async function importView(root) {
     const refs = pack.tickets.filter((t) => t.kind === 'ref').length;
     return { ...r, pack, report: { ...r.report, ok: v.ok, errors: v.errors, counts: { sprints: pack.sprints.length, tickets: pack.tickets.length - refs, refs, steps: v.stats.steps } } };
   }
+  function aiBase() {
+    const a = aiRes.report;
+    const pack = structuredClone(aiRes.pack);
+    if (title.value.trim()) pack.title = title.value.trim().slice(0, 200); // the title box wins over the AI's guess, as with the automatic import
+    return { pack, report: { structure: { sprint: 0, ticket: 0, step: 0, auto: {}, title: false }, levels: [], counts: a.counts, warnings: a.warnings, confidence: 0.6, ok: a.ok, errors: a.errors, stats: a.stats, ai: true } };
+  }
   function startOver() {
+    aiRes = null; ai.reset();
     if (edits.length) notice = 'Your edits were cleared because the document or the heading levels changed.';
     edits = []; open.clear(); shown.clear(); textEditing = null;
   }
@@ -140,14 +152,14 @@ export async function importView(root) {
     try { r = build(); } catch (e) { out.replaceChildren(h('p', { class: 'imp-err' }, 'Could not read this document: ' + e.message)); return; }
     last = r;
     const { report, pack } = r;
-    const [cls, label] = sureness(report.confidence);
+    const [cls, label] = report.ai ? ['mid', 'Structured by the AI: check it'] : sureness(report.confidence);
     const c = report.counts;
     const st = report.structure;
     const lv = (n) => (n ? `heading ${n}` : 'not used');
     const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
     out.replaceChildren(
       h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${plural(c.sprints, 'sprint')} · ${plural(c.tickets, 'ticket')}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${plural(c.steps, 'step')}`)),
-      h('p', { class: 'muted small' }, `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
+      h('p', { class: 'muted small' }, report.ai ? 'The AI chose the sprints, tickets and steps; the text is copied exactly from your document.' : `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
       notice ? h('p', { class: 'imp-warn small', role: 'status' }, notice) : null,
       report.errors.length ? h('ul', { class: 'imp-err' }, report.errors.slice(0, 5).map((e) => h('li', {}, e))) : null,
       report.warnings.length && !edits.length ? h('ul', { class: 'imp-warn' }, report.warnings.map((w) => h('li', {}, w.message))) : null,
@@ -212,7 +224,7 @@ export async function importView(root) {
     h('h1', {}, 'Create a tutorial'),
     h('p', { class: 'muted' }, 'Paste a markdown document, choose a file, fetch one from a web address, or start from a sample. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
-      h('div', {}, tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), h('label', { class: 'imp-file' }, h('span', {}, 'Or choose a file (.md, .txt)'), file), area, title,
+      h('div', {}, tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), h('label', { class: 'imp-file' }, h('span', {}, 'Or choose a file (.md, .txt)'), file), area, ai.el, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
           h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),

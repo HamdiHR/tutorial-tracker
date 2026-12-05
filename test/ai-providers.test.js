@@ -66,6 +66,7 @@ test('HTTP errors are classified and never echo the key', () => {
   const r = httpError(429, new Headers({ 'retry-after': '7' }), '');
   assert.equal(r.kind, 'rate'); assert.equal(r.retryAfterMs, 7000);
   assert.equal(httpError(429, new Headers(), '').retryAfterMs, null);
+  assert.equal(httpError(429, new Headers(), '{"error":{"details":[{"retryDelay":"34s"}]}}').retryAfterMs, 34000, 'Gemini puts the wait in the body');
   assert.equal(httpError(404, new Headers(), '{"error":{"message":"no model"}}').kind, 'bad_request');
   assert.equal(httpError(503, new Headers(), '').kind, 'server');
 });
