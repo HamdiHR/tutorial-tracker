@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.56.0 (2026-12-05)
+
+### Features
+- Structure with AI in the import screen, resumable and verbatim (phase 4b/4c)
+- AI import job core (phase 4b): windows, line-range blocks, lossless assemble, resume, rate-limit handling, coverage
+
 ## 0.55.1 (2026-12-05)
 
 ### Fixes
