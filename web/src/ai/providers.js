@@ -99,8 +99,10 @@ export function httpError(status, headers, bodyText) {
   msg = String(msg || '').slice(0, 300);
   if (status === 401 || status === 403) return new AiError('auth', 'The provider refused the key' + (msg ? ': ' + msg : '.'), { status });
   if (status === 429) {
-    const ra = Number(headers?.get?.('retry-after'));
-    return new AiError('rate', 'The provider says you are going too fast (or used today\'s free allowance)' + (msg ? ': ' + msg : '.'), { status, retryAfterMs: Number.isFinite(ra) && ra > 0 ? ra * 1000 : null });
+    // browsers hide Retry-After unless the provider exposes it; Gemini also puts the wait in the body ("retryDelay": "34s")
+    let ra = Number(headers?.get?.('retry-after'));
+    if (!(ra > 0)) { const m = String(bodyText).match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/); ra = m ? Number(m[1]) : NaN; }
+    return new AiError('rate', 'The provider says you are going too fast (or used today\'s free allowance)' + (msg ? ': ' + msg : '.'), { status, retryAfterMs: Number.isFinite(ra) && ra > 0 ? Math.round(ra * 1000) : null });
   }
   if (status === 400 || status === 404 || status === 422) return new AiError('bad_request', 'The provider did not accept the request' + (msg ? ': ' + msg : ' (check the model name).'), { status });
   if (status >= 500) return new AiError('server', 'The provider had a problem (' + status + ').', { status });

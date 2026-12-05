@@ -640,3 +640,6 @@ body.drawer-open { overflow: hidden; }
 .imp-tpl{width:100%;margin:0 0 4px}
 .col.gap { display: flex; flex-direction: column; gap: 8px; max-width: 520px; }
 p.err { color: var(--bad, #f87171); }
+.imp-ai { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line2, #333); border-radius: 8px; }
+.imp-ai summary { cursor: pointer; font-weight: 600; }
+.imp-prog { width: 100%; }
