@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.58.0 (2026-12-06)
+
+### Features
+- Studio map in the import preview (lanes, boxes, arrows, details panel with rename, move, merge, delete)
+
+## 0.57.0 (2026-12-06)
+
+### Features
+- demo mode with a simulated AI, example tutorial and messy notes, example zip download
+
 ## 0.56.1 (2026-12-06)
 
 ### Other

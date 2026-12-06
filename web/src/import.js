@@ -14,6 +14,9 @@ import { aiPanel } from './import-ai.js';
 import { filesPanel } from './import-files.js';
 import { mergePacks } from '../../hosted/pack-merge.js';
 import { takeHandedOver } from './drop.js';
+import { exampleFiles, EXAMPLE_FILES, MESSY_NOTES } from './example.js';
+import { makeZip } from './zip.js';
+import { mapView } from './map.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -164,6 +167,32 @@ export async function importView(root) {
         ts.length > lim ? h('li', {}, h('button', { class: 'btn', type: 'button', onClick: () => { shown.set(sp.id, lim + PAGE); render(); } }, `Show ${Math.min(PAGE, ts.length - lim)} more (${ts.length - lim} hidden)`)) : null));
     return d;
   }
+  let viewMode = 'outline', picked = null; // outline | map; the box or sprint chosen on the map
+  /** Panel under the map: what was clicked, with the same edits as the outline. */
+  function mapDetails(pack) {
+    if (!picked) return h('div', { class: 'map-details muted small' }, 'Click a box (a ticket) or a sprint name on the map to rename, move, merge or delete it.');
+    const sp = picked.kind === 'sprint' ? pack.sprints.find((x) => x.id === picked.id) : null;
+    const t = picked.kind === 'ticket' ? pack.tickets.find((x) => x.id === picked.id) : null;
+    if (!sp && !t) { picked = null; return mapDetails(pack); }
+    const name = h('input', { class: 'text-input', type: 'text', value: (sp || t).title, 'aria-label': 'Name', maxLength: 200 });
+    const rename = () => { const v = name.value.trim(); if (v && v !== (sp || t).title) change({ op: 'rename', kind: picked.kind, id: picked.id, title: v }); };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') rename(); });
+    if (sp) {
+      const n = pack.tickets.filter((x) => x.sprint === sp.id).length;
+      return h('div', { class: 'map-details', dataset: { details: 'sprint' } }, h('strong', {}, `Sprint ${sp.id}`), h('span', { class: 'muted small' }, plural(n, 'ticket')),
+        h('div', { class: 'row' }, name, h('button', { class: 'btn', type: 'button', onClick: rename }, 'Rename')),
+        h('div', { class: 'row' }, ib('← earlier', 'Move this sprint earlier', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: -1 }), 'wide'), ib('later →', 'Move this sprint later', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: 1 }), 'wide'),
+          ib('delete sprint', 'Delete this sprint and its tickets', () => { if (window.confirm(`Delete "${sp.title}" and its ${plural(n, 'ticket')}?`)) { picked = null; change({ op: 'delete', kind: 'sprint', id: sp.id }); } }, 'wide')));
+    }
+    const needs = (t.dependsOn || []).map((id) => pack.tickets.find((x) => x.id === id)?.title).filter(Boolean);
+    return h('div', { class: 'map-details', dataset: { details: 'ticket' } }, h('strong', {}, t.title), h('span', { class: 'muted small' }, `${plural(t.steps.length, 'step')}${t.kind === 'ref' ? ' · reading only' : ''}${needs.length ? ' · needs first: ' + needs.join(', ') : ''}`),
+      h('div', { class: 'row' }, name, h('button', { class: 'btn', type: 'button', onClick: rename }, 'Rename')),
+      h('div', { class: 'row' }, ib('↑ earlier', 'Move this ticket earlier', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: -1 }), 'wide'), ib('↓ later', 'Move this ticket later', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: 1 }), 'wide'),
+        ib(t.kind === 'ref' ? 'make a ticket' : 'reading only', 'Switch between a ticket you tick off and reading only', () => change({ op: 'kind', id: t.id }), 'wide'),
+        ib('merge ↑', 'Merge into the ticket above', () => change({ op: 'merge', id: t.id }), 'wide'),
+        ib('delete', 'Delete this ticket', () => { picked = null; change({ op: 'delete', kind: 'ticket', id: t.id }); }, 'wide'),
+        ib('edit steps…', 'Open this ticket in the outline to edit its steps', () => { viewMode = 'outline'; open.add('s' + t.sprint); open.add(t.id); render(); }, 'wide')));
+  }
   function render() {
     last = null; create.disabled = true;
     const keepScroll = out.querySelector('.imp-tree')?.scrollTop || 0;
@@ -177,7 +206,11 @@ export async function importView(root) {
     const c = report.counts;
     const st = report.structure;
     const lv = (n) => (n ? `heading ${n}` : 'not used');
-    const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
+    const tree = viewMode === 'map'
+      ? h('div', { class: 'imp-map' }, mapView(pack, { selected: picked, onSelect: (kind, id) => { picked = { kind, id }; render(); } }), mapDetails(pack))
+      : h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
+    const views = h('div', { class: 'imp-views', role: 'group', 'aria-label': 'How to look at the result' },
+      ['outline', 'map'].map((v) => h('button', { type: 'button', class: 'btn', dataset: { view: v }, 'aria-pressed': String(viewMode === v), onClick: () => { viewMode = v; render(); } }, v === 'map' ? 'Map' : 'Outline')));
     out.replaceChildren(
       h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${plural(c.sprints, 'sprint')} · ${plural(c.tickets, 'ticket')}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${plural(c.steps, 'step')}`)),
       h('p', { class: 'muted small' }, report.ai ? 'The AI chose the sprints, tickets and steps; the text is copied exactly from your document.' : report.files ? 'Each file was read on its own and the results follow each other in the order of the list.' : `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
@@ -187,10 +220,24 @@ export async function importView(root) {
       h('div', { class: 'imp-bar' }, h('span', { class: 'muted small' }, edits.length ? `${plural(edits.length, 'edit')} so far` : 'Open a sprint or ticket to rename, reorder, merge, delete or edit text before you create it.'),
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits.pop(); notice = ''; render(); } }, 'Undo last edit') : null,
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits = []; notice = ''; render(); } }, 'Undo all') : null),
-      tree);
+      views, tree);
     const tr = out.querySelector('.imp-tree'); if (tr) tr.scrollTop = keepScroll;
     if (!title.value.trim()) title.placeholder = pack.title;
     create.disabled = !report.ok || busy;
+  }
+  /** Example files and a simulated AI, so the whole flow can be tried without a key and without tokens. */
+  function demoRow() {
+    const zip = () => {
+      const blob = new Blob([makeZip(EXAMPLE_FILES.map((f) => ({ name: 'web-basics/' + f.name, text: f.text })).concat([{ name: 'web-basics/messy-notes.md', text: MESSY_NOTES }]))], { type: 'application/zip' });
+      const a = h('a', { href: URL.createObjectURL(blob), download: 'tutorial-example.zip' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    return h('div', { class: 'imp-demo' },
+      h('strong', {}, 'Try it with no key and no tokens'),
+      h('span', { class: 'muted small' }, 'An example tutorial (4 files, one per sprint) and a messy notes document for the simulated AI. Nothing is sent anywhere.'),
+      h('div', { class: 'imp-drop-btns', style: 'justify-content:flex-start' },
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'files' }, onClick: async () => { if (fp.files.length || text.trim()) { if (!window.confirm('Replace what you have here?')) return; } fp.clear(); text = ''; area.value = ''; startOver(); await fp.add(exampleFiles()); if (!title.value.trim()) title.value = 'Web basics (example)'; run(); } }, 'Load the example tutorial'),
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'notes' }, onClick: () => { if (setDocument(MESSY_NOTES, '')) ai.useDemo(); } }, 'Load messy notes + simulated AI'),
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'zip' }, onClick: zip }, 'Download the example (.zip)')));
   }
   /** Replaces the document (a file, a web address or a template). Asks first when something is already there. */
   function setDocument(newText, suggestedTitle) {
@@ -246,7 +293,7 @@ export async function importView(root) {
     h('h1', {}, 'New tutorial'),
     h('p', { class: 'muted' }, 'Drop many markdown files (one per sprint is fine) or a whole folder. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
-      h('div', {}, fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
+      h('div', {}, demoRow(), fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
           h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),
