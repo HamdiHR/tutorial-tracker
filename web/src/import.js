@@ -16,6 +16,7 @@ import { mergePacks } from '../../hosted/pack-merge.js';
 import { takeHandedOver } from './drop.js';
 import { exampleFiles, EXAMPLE_FILES, MESSY_NOTES } from './example.js';
 import { makeZip } from './zip.js';
+import { mapView } from './map.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -166,6 +167,32 @@ export async function importView(root) {
         ts.length > lim ? h('li', {}, h('button', { class: 'btn', type: 'button', onClick: () => { shown.set(sp.id, lim + PAGE); render(); } }, `Show ${Math.min(PAGE, ts.length - lim)} more (${ts.length - lim} hidden)`)) : null));
     return d;
   }
+  let viewMode = 'outline', picked = null; // outline | map; the box or sprint chosen on the map
+  /** Panel under the map: what was clicked, with the same edits as the outline. */
+  function mapDetails(pack) {
+    if (!picked) return h('div', { class: 'map-details muted small' }, 'Click a box (a ticket) or a sprint name on the map to rename, move, merge or delete it.');
+    const sp = picked.kind === 'sprint' ? pack.sprints.find((x) => x.id === picked.id) : null;
+    const t = picked.kind === 'ticket' ? pack.tickets.find((x) => x.id === picked.id) : null;
+    if (!sp && !t) { picked = null; return mapDetails(pack); }
+    const name = h('input', { class: 'text-input', type: 'text', value: (sp || t).title, 'aria-label': 'Name', maxLength: 200 });
+    const rename = () => { const v = name.value.trim(); if (v && v !== (sp || t).title) change({ op: 'rename', kind: picked.kind, id: picked.id, title: v }); };
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') rename(); });
+    if (sp) {
+      const n = pack.tickets.filter((x) => x.sprint === sp.id).length;
+      return h('div', { class: 'map-details', dataset: { details: 'sprint' } }, h('strong', {}, `Sprint ${sp.id}`), h('span', { class: 'muted small' }, plural(n, 'ticket')),
+        h('div', { class: 'row' }, name, h('button', { class: 'btn', type: 'button', onClick: rename }, 'Rename')),
+        h('div', { class: 'row' }, ib('← earlier', 'Move this sprint earlier', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: -1 }), 'wide'), ib('later →', 'Move this sprint later', () => change({ op: 'move', kind: 'sprint', id: sp.id, dir: 1 }), 'wide'),
+          ib('delete sprint', 'Delete this sprint and its tickets', () => { if (window.confirm(`Delete "${sp.title}" and its ${plural(n, 'ticket')}?`)) { picked = null; change({ op: 'delete', kind: 'sprint', id: sp.id }); } }, 'wide')));
+    }
+    const needs = (t.dependsOn || []).map((id) => pack.tickets.find((x) => x.id === id)?.title).filter(Boolean);
+    return h('div', { class: 'map-details', dataset: { details: 'ticket' } }, h('strong', {}, t.title), h('span', { class: 'muted small' }, `${plural(t.steps.length, 'step')}${t.kind === 'ref' ? ' · reading only' : ''}${needs.length ? ' · needs first: ' + needs.join(', ') : ''}`),
+      h('div', { class: 'row' }, name, h('button', { class: 'btn', type: 'button', onClick: rename }, 'Rename')),
+      h('div', { class: 'row' }, ib('↑ earlier', 'Move this ticket earlier', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: -1 }), 'wide'), ib('↓ later', 'Move this ticket later', () => change({ op: 'move', kind: 'ticket', id: t.id, dir: 1 }), 'wide'),
+        ib(t.kind === 'ref' ? 'make a ticket' : 'reading only', 'Switch between a ticket you tick off and reading only', () => change({ op: 'kind', id: t.id }), 'wide'),
+        ib('merge ↑', 'Merge into the ticket above', () => change({ op: 'merge', id: t.id }), 'wide'),
+        ib('delete', 'Delete this ticket', () => { picked = null; change({ op: 'delete', kind: 'ticket', id: t.id }); }, 'wide'),
+        ib('edit steps…', 'Open this ticket in the outline to edit its steps', () => { viewMode = 'outline'; open.add('s' + t.sprint); open.add(t.id); render(); }, 'wide')));
+  }
   function render() {
     last = null; create.disabled = true;
     const keepScroll = out.querySelector('.imp-tree')?.scrollTop || 0;
@@ -179,7 +206,11 @@ export async function importView(root) {
     const c = report.counts;
     const st = report.structure;
     const lv = (n) => (n ? `heading ${n}` : 'not used');
-    const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
+    const tree = viewMode === 'map'
+      ? h('div', { class: 'imp-map' }, mapView(pack, { selected: picked, onSelect: (kind, id) => { picked = { kind, id }; render(); } }), mapDetails(pack))
+      : h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
+    const views = h('div', { class: 'imp-views', role: 'group', 'aria-label': 'How to look at the result' },
+      ['outline', 'map'].map((v) => h('button', { type: 'button', class: 'btn', dataset: { view: v }, 'aria-pressed': String(viewMode === v), onClick: () => { viewMode = v; render(); } }, v === 'map' ? 'Map' : 'Outline')));
     out.replaceChildren(
       h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${plural(c.sprints, 'sprint')} · ${plural(c.tickets, 'ticket')}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${plural(c.steps, 'step')}`)),
       h('p', { class: 'muted small' }, report.ai ? 'The AI chose the sprints, tickets and steps; the text is copied exactly from your document.' : report.files ? 'Each file was read on its own and the results follow each other in the order of the list.' : `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
@@ -189,7 +220,7 @@ export async function importView(root) {
       h('div', { class: 'imp-bar' }, h('span', { class: 'muted small' }, edits.length ? `${plural(edits.length, 'edit')} so far` : 'Open a sprint or ticket to rename, reorder, merge, delete or edit text before you create it.'),
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits.pop(); notice = ''; render(); } }, 'Undo last edit') : null,
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits = []; notice = ''; render(); } }, 'Undo all') : null),
-      tree);
+      views, tree);
     const tr = out.querySelector('.imp-tree'); if (tr) tr.scrollTop = keepScroll;
     if (!title.value.trim()) title.placeholder = pack.title;
     create.disabled = !report.ok || busy;
