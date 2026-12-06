@@ -44,8 +44,7 @@ export function renderSidebar() {
     link('#/achievements', 'achievements', '✦', 'Achievements', h('span', { class: 'badge soft' }, `${pl.unlocked}/${pl.total}`)),
     link('#/drift', 'drift', '⚑', 'Drift inbox', ov.driftOpen ? h('span', { class: 'badge' }, ov.driftOpen) : null),
     link('#/settings', 'settings', '⚙', 'Settings'),
-    S.hosted ? link('#/library', 'library', '▤', 'Library', null) : null,
-    S.hosted ? link('#/import', 'import', '＋', 'Create a tutorial') : null);
+    S.hosted ? link('#/library', 'library', '▤', 'Tutorials', null) : null);
 
   const tree = h('div', { class: 'tree' });
   const currentSprint = ov.sprints.find((sp) => sp.items.some((t) => t.id === S.activeTicket))?.id;

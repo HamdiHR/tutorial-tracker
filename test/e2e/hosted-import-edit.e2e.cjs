@@ -11,7 +11,7 @@ const EVIL = '<img src=x onerror="window.__pwn=1"> <script>window.__pwn=2</scrip
   await p.goto(U); await p.waitForSelector('.auth-card'); await p.click('text=Create account');
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
-  await p.click('#side a:has-text("Create a tutorial")'); await p.waitForSelector('.imp-text');
+  await p.click('#side a:has-text("Tutorials")'); await p.click('a:has-text("New tutorial")'); await p.click('.imp-adv summary'); await p.waitForSelector('.imp-text');
   await p.fill('.imp-text', MD); await p.waitForSelector('.imp-sprint');
   const sp1 = '.imp-sprint[data-sprint="1"]', sp2 = '.imp-sprint[data-sprint="2"]';
   const head = async () => (await p.locator('.imp-head').innerText()).replace(/\s+/g, ' ');

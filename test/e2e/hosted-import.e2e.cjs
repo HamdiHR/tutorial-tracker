@@ -11,8 +11,8 @@ const MD = '# Learn Docker\n\nWelcome to the course.\n\n## Basics\n\n### Install
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
 
-  await p.click('#side a:has-text("Create a tutorial")'); await p.waitForSelector('.imp-text');
-  ok('empty page explains itself and cannot create', (await p.locator('.imp-out').innerText()).includes('Paste some markdown') && await p.locator('button:has-text("Create tutorial")').isDisabled());
+  await p.click('#side a:has-text("Tutorials")'); await p.click('a:has-text("New tutorial")'); await p.click('.imp-adv summary'); await p.waitForSelector('.imp-text');
+  ok('empty page explains itself and cannot create', (await p.locator('.imp-out').innerText()).includes('Add some files') && await p.locator('button:has-text("Create tutorial")').isDisabled());
 
   await p.fill('.imp-text', 'just a few words with no headings at all');
   await p.waitForSelector('.imp-conf.low', { timeout: 5000 });
@@ -26,7 +26,7 @@ const MD = '# Learn Docker\n\nWelcome to the course.\n\n## Basics\n\n### Install
   ok('explains which heading is which', (await p.locator('.imp-out').innerText()).includes('Sprints = heading 2'));
 
   // change the structure: tickets = heading 2, steps = heading 3, no sprints
-  await p.click('.imp-adv summary');
+  await p.click('.imp-adv:has-text("Change how headings") summary');
   await p.selectOption('.imp-sel:has-text("Sprints") select', '0'); await p.selectOption('.imp-sel:has-text("Tickets") select', '2'); await p.selectOption('.imp-sel:has-text("Steps") select', '3');
   await p.waitForFunction(() => /1 sprint\b/.test(document.querySelector('.imp-head')?.innerText || ''), null, { timeout: 5000 });
   ok('custom structure applies', /2 tickets/.test(await p.locator('.imp-head').innerText()));
@@ -34,9 +34,9 @@ const MD = '# Learn Docker\n\nWelcome to the course.\n\n## Basics\n\n### Install
   await p.waitForFunction(() => /2 sprints/.test(document.querySelector('.imp-head')?.innerText || ''), null, { timeout: 5000 });
 
   // a file works too, then back to the pasted text
-  await p.setInputFiles('input[type=file]', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('## One\n\nfirst\n\n## Two\n\nsecond\n') });
+  await p.setInputFiles('.imp-files input[type=file][multiple]:not([webkitdirectory])', { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('## One\n\nfirst\n\n## Two\n\nsecond\n') });
   await p.waitForFunction(() => /2 tickets/.test(document.querySelector('.imp-head')?.innerText || ''), null, { timeout: 5000 });
-  ok('a chosen file is read', (await p.inputValue('.imp-text')).startsWith('## One'));
+  ok('a chosen file is read and listed', (await p.locator('.imp-frow').count()) === 1 && (await p.locator('.imp-frow').innerText()).includes('notes.md'));
   await p.fill('.imp-text', MD); await p.waitForFunction(() => /2 sprints/.test(document.querySelector('.imp-head')?.innerText || ''), null, { timeout: 5000 });
 
   await p.fill('.imp-title', 'Docker in a day');

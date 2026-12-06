@@ -11,6 +11,9 @@ import { ensureMd, renderMarkdown } from './md.js';
 import { initTutorials, openTutorial } from './tutorials.js';
 import { TEMPLATES } from './templates.js';
 import { aiPanel } from './import-ai.js';
+import { filesPanel } from './import-files.js';
+import { mergePacks } from '../../hosted/pack-merge.js';
+import { takeHandedOver } from './drop.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -35,7 +38,11 @@ export async function importView(root) {
   const urlBtn = h('button', { class: 'btn', type: 'button', onClick: fetchUrl }, 'Fetch');
   const tplSel = h('select', { class: 'imp-tpl', 'aria-label': 'Start from a sample or template', onChange: useTemplate },
     h('option', { value: '' }, 'Start from a sample or template…'), TEMPLATES.map((t) => h('option', { value: t.id }, t.label)));
-  const ai = aiPanel({ getText: () => text, getTitle: () => title.value.trim(),
+  const fp = filesPanel({ onChange: () => { startOver(); run(); } });
+  const joined = () => fp.files.map((f) => f.text.replace(/\s+$/, '')).join('\n\n');
+  const docText = () => (fp.files.length ? joined() : text);
+  const hasDoc = () => !!docText().trim();
+  const ai = aiPanel({ getText: () => docText(), getTitle: () => title.value.trim(),
     onResult: (r) => { aiRes = r; edits = []; open.clear(); shown.clear(); textEditing = null; notice = ''; render(); },
     onReset: () => { aiRes = null; edits = []; open.clear(); shown.clear(); notice = ''; render(); } });
   const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, 'Create tutorial');
@@ -49,7 +56,7 @@ export async function importView(root) {
   };
   /** The importer's result with all edits applied and the report recomputed for what will really be saved. */
   function build() {
-    const r = aiRes ? aiBase() : importMarkdown(text, opts());
+    const r = aiRes ? aiBase() : fp.files.length ? filesBase() : importMarkdown(text, opts());
     if (!r.pack) return r;
     const a = applyEdits(r.pack, edits);
     if (a.dropped) edits = a.edits;
@@ -58,6 +65,20 @@ export async function importView(root) {
     const pack = a.pack;
     const refs = pack.tickets.filter((t) => t.kind === 'ref').length;
     return { ...r, pack, report: { ...r.report, ok: v.ok, errors: v.errors, counts: { sprints: pack.sprints.length, tickets: pack.tickets.length - refs, refs, steps: v.stats.steps } } };
+  }
+  /** Several files: each one is imported on its own and the results follow each other (or, in "long document" mode, one import of all of them). */
+  function filesBase() {
+    if (fp.mode === 'long') { const r = importMarkdown(joined(), opts()); fp.setInfo([]); return r; }
+    const each = fp.files.map((f) => ({ f, r: importMarkdown(f.text, { structure: opts().structure }) }));
+    const bad = each.filter((x) => !x.r.pack);
+    if (bad.length) return { pack: null, report: { ok: false, errors: bad.map((x) => `${x.f.path}: ${x.r.report?.errors?.[0] || 'could not be read'}`), warnings: [] } };
+    const merged = mergePacks(each.map((x) => ({ name: x.f.path, pack: x.r.pack })), { title: title.value.trim() || fp.folder, lang: each[0]?.r.pack.lang || 'en' });
+    const v = validatePack(merged.pack);
+    const refs = merged.pack.tickets.filter((t) => t.kind === 'ref').length;
+    const warnings = each.flatMap((x) => x.r.report.warnings.map((w) => ({ ...w, message: `${x.f.path}: ${w.message}` })));
+    fp.setInfo(each.map((x, i) => ({ ok: x.r.report.ok, confidence: x.r.report.confidence, sprints: merged.files[i].sprints.length, tickets: x.r.report.counts.tickets, steps: x.r.report.counts.steps })));
+    const conf = Math.min(...each.map((x) => x.r.report.confidence));
+    return { pack: merged.pack, report: { structure: each[0].r.report.structure, levels: [], counts: { sprints: merged.pack.sprints.length, tickets: merged.pack.tickets.length - refs, refs, steps: v.stats.steps }, warnings, confidence: conf, ok: v.ok && each.every((x) => x.r.report.ok), errors: v.ok ? each.flatMap((x) => x.r.report.errors.map((e) => `${x.f.path}: ${e}`)) : v.errors, stats: v.stats, files: true } };
   }
   function aiBase() {
     const a = aiRes.report;
@@ -146,8 +167,8 @@ export async function importView(root) {
   function render() {
     last = null; create.disabled = true;
     const keepScroll = out.querySelector('.imp-tree')?.scrollTop || 0;
-    if (!text.trim()) { out.replaceChildren(h('p', { class: 'muted' }, 'Paste some markdown or choose a file to see how it would become a tutorial.')); return; }
-    if (text.length > MAX_BYTES) { out.replaceChildren(h('p', { class: 'imp-err' }, 'This document is larger than 1 MB. Split it into several tutorials first.')); return; }
+    if (!hasDoc()) { out.replaceChildren(h('p', { class: 'muted' }, 'Add some files, or paste markdown, to see how it would become a tutorial.')); return; }
+    if (!fp.files.length && text.length > MAX_BYTES) { out.replaceChildren(h('p', { class: 'imp-err' }, 'This document is larger than 1 MB. Split it into several tutorials first.')); return; }
     let r;
     try { r = build(); } catch (e) { out.replaceChildren(h('p', { class: 'imp-err' }, 'Could not read this document: ' + e.message)); return; }
     last = r;
@@ -159,7 +180,7 @@ export async function importView(root) {
     const tree = h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
     out.replaceChildren(
       h('div', { class: 'imp-head' }, h('span', { class: 'imp-conf ' + cls }, label), h('span', { class: 'muted' }, `${plural(c.sprints, 'sprint')} · ${plural(c.tickets, 'ticket')}${c.refs ? ` (+${c.refs} reading only)` : ''} · ${plural(c.steps, 'step')}`)),
-      h('p', { class: 'muted small' }, report.ai ? 'The AI chose the sprints, tickets and steps; the text is copied exactly from your document.' : `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
+      h('p', { class: 'muted small' }, report.ai ? 'The AI chose the sprints, tickets and steps; the text is copied exactly from your document.' : report.files ? 'Each file was read on its own and the results follow each other in the order of the list.' : `Sprints = ${lv(st.sprint)}, tickets = ${lv(st.ticket)}, steps = ${lv(st.step)}${st.title ? '; the first # heading is the title' : ''}.`),
       notice ? h('p', { class: 'imp-warn small', role: 'status' }, notice) : null,
       report.errors.length ? h('ul', { class: 'imp-err' }, report.errors.slice(0, 5).map((e) => h('li', {}, e))) : null,
       report.warnings.length && !edits.length ? h('ul', { class: 'imp-warn' }, report.warnings.map((w) => h('li', {}, w.message))) : null,
@@ -173,7 +194,8 @@ export async function importView(root) {
   }
   /** Replaces the document (a file, a web address or a template). Asks first when something is already there. */
   function setDocument(newText, suggestedTitle) {
-    if (text.trim() && newText !== text && !window.confirm('Replace the text you have here?')) return false;
+    if ((fp.files.length || text.trim()) && newText !== text && !window.confirm('Replace what you have here?')) return false;
+    fp.clear();
     text = newText; area.value = newText; startOver(); notice = '';
     title.value = suggestedTitle && !/^#\s/m.test(newText) ? suggestedTitle : '';
     run(); return true;
@@ -194,7 +216,7 @@ export async function importView(root) {
     } finally { urlBtn.disabled = false; urlBtn.textContent = 'Fetch'; }
   }
   async function save() {
-    if (busy || !text.trim() || text.length > MAX_BYTES) return;
+    if (busy || !hasDoc() || (!fp.files.length && text.length > MAX_BYTES)) return;
     clearTimeout(timer);
     last = build(); // rebuilt from what is on screen right now (text, levels and edits), never from an older preview
     if (!last.report.ok) { render(); return; }
@@ -210,7 +232,7 @@ export async function importView(root) {
       status.className = 'imp-err small'; status.textContent = e.network ? 'You are offline. Connect to the internet to create a tutorial.' : e.message;
     }
   }
-  area.addEventListener('input', () => { text = area.value; startOver(); run(); });
+  area.addEventListener('input', () => { if (fp.files.length) fp.clear(); text = area.value; startOver(); run(); });
   title.addEventListener('input', run);
   file.addEventListener('change', async () => {
     const f = file.files?.[0]; if (!f) return;
@@ -221,13 +243,15 @@ export async function importView(root) {
   });
 
   root.replaceChildren(h('div', { class: 'pad imp' },
-    h('h1', {}, 'Create a tutorial'),
-    h('p', { class: 'muted' }, 'Paste a markdown document, choose a file, fetch one from a web address, or start from a sample. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
+    h('h1', {}, 'New tutorial'),
+    h('p', { class: 'muted' }, 'Drop many markdown files (one per sprint is fine) or a whole folder. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
-      h('div', {}, tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), h('label', { class: 'imp-file' }, h('span', {}, 'Or choose a file (.md, .txt)'), file), area, ai.el, title,
+      h('div', {}, fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
           h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),
       h('div', {}, out))));
   render();
+  const waiting = takeHandedOver();
+  if (waiting?.length) fp.add(waiting).then(() => { if (!title.value.trim() && fp.folder) { title.value = fp.folder.replace(/[-_]+/g, ' '); run(); } });
 }

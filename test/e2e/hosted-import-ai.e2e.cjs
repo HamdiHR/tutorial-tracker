@@ -32,7 +32,7 @@ const TEXT = DOC.join('\n');
   });
 
   // 1 no key yet: the panel points to Settings
-  await p.goto(U + '#/import'); await p.waitForSelector('.imp-text');
+  await p.goto(U + '#/import'); await p.waitForSelector('.imp-text', { state: 'attached' }); await p.evaluate(() => { document.querySelector('.imp-adv').open = true; });
   await p.fill('.imp-text', TEXT);
   await p.click('text=Structure this with AI');
   ok('without a key it says so and links to Settings', await until(p, () => /Add your AI key first/.test(document.body.innerText)));
@@ -43,7 +43,7 @@ const TEXT = DOC.join('\n');
   await p.fill('[aria-label="AI key"]', KEY); await p.click('text=Test my key');
   ok('key works', await until(p, () => /The key works/.test(document.body.innerText)));
   await p.click('button:has-text("Save")'); await until(p, () => /Saved/.test(document.body.innerText));
-  await p.evaluate(() => { location.hash = '#/import'; }); await p.waitForSelector('.imp-text');
+  await p.evaluate(() => { location.hash = '#/import'; }); await p.waitForSelector('.imp-text', { state: 'attached' }); await p.evaluate(() => { document.querySelector('.imp-adv').open = true; });
   await p.fill('.imp-text', TEXT);
   const auto = await p.locator('.imp-conf').innerText();
   ok('automatic import has little structure (no headings)', /guess|Check/.test(auto), auto);
@@ -69,7 +69,7 @@ const TEXT = DOC.join('\n');
   ok('tutorial created and opened', await p.waitForSelector('#side .tut-switch strong:has-text("AI web notes")', { timeout: 20000 }).then(() => true, () => false));
 
   // 5 editing the text drops the AI result and goes back to automatic
-  await p.goto(U + '#/import'); await p.waitForSelector('.imp-text'); await p.fill('.imp-text', TEXT);
+  await p.goto(U + '#/import'); await p.waitForSelector('.imp-text', { state: 'attached' }); await p.evaluate(() => { document.querySelector('.imp-adv').open = true; }); await p.fill('.imp-text', TEXT);
   await p.click('text=Structure this with AI'); await p.click('.imp-ai button:has-text("Start")');
   ok('second run', await until(p, () => /Done in 1 request/.test(document.body.innerText), null, 20000));
   await p.fill('.imp-text', TEXT + '\nmore');

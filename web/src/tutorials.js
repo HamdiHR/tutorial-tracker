@@ -2,6 +2,7 @@
 import { h, bar } from './dom.js';
 import { S, ls } from './state.js';
 import { api, setTutorial } from './api.js';
+import { readDropped, handOver } from './drop.js';
 
 const KEY = 'tt.active', LIB = 'tt.lib';
 
@@ -30,10 +31,21 @@ export const hasSeveral = () => (S.library || []).length > 1;
 
 export async function libraryView(root) {
   const lib = S.library || [];
+  const zone = h('div', { class: 'imp-drop big lib-drop', dataset: { dropzone: '1' } },
+    h('strong', {}, 'Drop .md files or a whole folder to make a new tutorial'),
+    h('span', { class: 'muted small' }, 'One file per sprint works best. You will see how it is read before anything is saved.'),
+    h('div', { class: 'imp-drop-btns' }, h('a', { class: 'btn primary', href: '#/import' }, '＋ New tutorial')));
+  zone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); zone.classList.add('hot'); } });
+  zone.addEventListener('dragleave', () => zone.classList.remove('hot'));
+  zone.addEventListener('drop', async (e) => {
+    e.preventDefault(); zone.classList.remove('hot');
+    const list = await readDropped(e.dataTransfer);
+    if (list.length) { handOver(list); location.hash = '#/import'; }
+  });
   root.replaceChildren(h('div', { class: 'pad' },
-    h('h1', {}, 'Library'),
+    h('h1', {}, 'Tutorials'),
     h('p', { class: 'muted' }, 'The tutorials you follow. Each one has its own board, timeline, plan and progress.'),
-    h('p', {}, h('a', { class: 'btn primary', href: '#/import' }, '＋ Create a tutorial from markdown')),
+    zone,
     h('div', { class: 'lib-grid' }, ...lib.map((t) => {
       const on = S.tutorial && S.tutorial.id === t.id;
       return h('a', { class: 'lib-card' + (on ? ' on' : ''), href: `#/open/${encodeURIComponent(t.slug)}` },
