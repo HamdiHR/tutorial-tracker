@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.56.1 (2026-12-06)
+
+### Other
+- Tutorials page and many-files import: drop files or a folder, one sprint per file, reorder, merge into one tutorial
+
 ## 0.56.0 (2026-12-05)
 
 ### Features
