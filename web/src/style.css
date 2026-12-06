@@ -643,3 +643,17 @@ p.err { color: var(--bad, #f87171); }
 .imp-ai { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line2, #333); border-radius: 8px; }
 .imp-ai summary { cursor: pointer; font-weight: 600; }
 .imp-prog { width: 100%; }
+/* many files: drop zone and file list */
+.imp-drop{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:14px;border:2px dashed var(--line,#303846);border-radius:14px;background:rgba(122,162,255,.04);margin:10px 0}
+.imp-drop.big{padding:28px 16px}.imp-drop.hot{border-color:#7aa2ff;background:rgba(122,162,255,.14)}
+.imp-drop-btns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:6px}
+.lib-drop{margin-top:16px}
+.imp-flist{margin:10px 0}.imp-fhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}.imp-fhead .btn{margin-left:auto}
+.imp-frows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.imp-frow{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 8px;border:1px solid var(--line,#303846);border-radius:10px;background:rgba(255,255,255,.02)}
+.imp-frow.over{border-color:#7aa2ff}.imp-grip{cursor:grab;color:#8a93a3;letter-spacing:-2px}
+.imp-fname{flex:1;min-width:0}.imp-fsize{flex:none}
+.imp-chip{flex:none;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid #303846}
+.imp-chip.good{color:#6fd3a1;border-color:#2c6b4f}.imp-chip.mid{color:#e3a93b;border-color:#7a5a1e}.imp-chip.low{color:#ff8a8a;border-color:#7a2f2f}
+.imp-mode{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+@media(max-width:600px){.imp-frow{flex-wrap:wrap}.imp-chip{order:5}}
