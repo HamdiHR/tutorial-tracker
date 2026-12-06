@@ -3,6 +3,7 @@ import { h, bar } from './dom.js';
 import { S, ls } from './state.js';
 import { api, setTutorial } from './api.js';
 import { readDropped, handOver } from './drop.js';
+import { wantDemo } from './ai/demo.js';
 
 const KEY = 'tt.active', LIB = 'tt.lib';
 
@@ -34,7 +35,7 @@ export async function libraryView(root) {
   const zone = h('div', { class: 'imp-drop big lib-drop', dataset: { dropzone: '1' } },
     h('strong', {}, 'Drop .md files or a whole folder to make a new tutorial'),
     h('span', { class: 'muted small' }, 'One file per sprint works best. You will see how it is read before anything is saved.'),
-    h('div', { class: 'imp-drop-btns' }, h('a', { class: 'btn primary', href: '#/import' }, '＋ New tutorial')));
+    h('div', { class: 'imp-drop-btns' }, h('a', { class: 'btn primary', href: '#/import' }, '＋ New tutorial'), h('a', { class: 'btn', href: '#/import', dataset: { demo: 'home' }, onClick: () => wantDemo() }, 'Try the demo (no key, no tokens)')));
   zone.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types || [])].includes('Files')) { e.preventDefault(); zone.classList.add('hot'); } });
   zone.addEventListener('dragleave', () => zone.classList.remove('hot'));
   zone.addEventListener('drop', async (e) => {

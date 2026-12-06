@@ -14,6 +14,8 @@ import { aiPanel } from './import-ai.js';
 import { filesPanel } from './import-files.js';
 import { mergePacks } from '../../hosted/pack-merge.js';
 import { takeHandedOver } from './drop.js';
+import { exampleFiles, EXAMPLE_FILES, MESSY_NOTES } from './example.js';
+import { makeZip } from './zip.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -192,6 +194,20 @@ export async function importView(root) {
     if (!title.value.trim()) title.placeholder = pack.title;
     create.disabled = !report.ok || busy;
   }
+  /** Example files and a simulated AI, so the whole flow can be tried without a key and without tokens. */
+  function demoRow() {
+    const zip = () => {
+      const blob = new Blob([makeZip(EXAMPLE_FILES.map((f) => ({ name: 'web-basics/' + f.name, text: f.text })).concat([{ name: 'web-basics/messy-notes.md', text: MESSY_NOTES }]))], { type: 'application/zip' });
+      const a = h('a', { href: URL.createObjectURL(blob), download: 'tutorial-example.zip' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    };
+    return h('div', { class: 'imp-demo' },
+      h('strong', {}, 'Try it with no key and no tokens'),
+      h('span', { class: 'muted small' }, 'An example tutorial (4 files, one per sprint) and a messy notes document for the simulated AI. Nothing is sent anywhere.'),
+      h('div', { class: 'imp-drop-btns', style: 'justify-content:flex-start' },
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'files' }, onClick: async () => { if (fp.files.length || text.trim()) { if (!window.confirm('Replace what you have here?')) return; } fp.clear(); text = ''; area.value = ''; startOver(); await fp.add(exampleFiles()); if (!title.value.trim()) title.value = 'Web basics (example)'; run(); } }, 'Load the example tutorial'),
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'notes' }, onClick: () => { if (setDocument(MESSY_NOTES, '')) ai.useDemo(); } }, 'Load messy notes + simulated AI'),
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'zip' }, onClick: zip }, 'Download the example (.zip)')));
+  }
   /** Replaces the document (a file, a web address or a template). Asks first when something is already there. */
   function setDocument(newText, suggestedTitle) {
     if ((fp.files.length || text.trim()) && newText !== text && !window.confirm('Replace what you have here?')) return false;
@@ -246,7 +262,7 @@ export async function importView(root) {
     h('h1', {}, 'New tutorial'),
     h('p', { class: 'muted' }, 'Drop many markdown files (one per sprint is fine) or a whole folder. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
-      h('div', {}, fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
+      h('div', {}, demoRow(), fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),
           h('p', { class: 'muted small' }, 'Sprints are the big parts, tickets the lessons, steps the checklist inside a lesson. A single "# Title" at the top is used as the tutorial title. Changing this starts the review over.')),
         h('div', { class: 'imp-actions' }, create, h('a', { class: 'btn', href: '#/library' }, 'Cancel')), status),

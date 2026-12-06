@@ -657,3 +657,5 @@ p.err { color: var(--bad, #f87171); }
 .imp-chip.good{color:#6fd3a1;border-color:#2c6b4f}.imp-chip.mid{color:#e3a93b;border-color:#7a5a1e}.imp-chip.low{color:#ff8a8a;border-color:#7a2f2f}
 .imp-mode{display:flex;flex-direction:column;gap:4px;margin-top:8px}
 @media(max-width:600px){.imp-frow{flex-wrap:wrap}.imp-chip{order:5}}
+.imp-demo{display:flex;flex-direction:column;gap:6px;padding:12px 14px;margin:10px 0;border:1px solid #7aa2ff55;border-radius:12px;background:rgba(122,162,255,.07)}
+.imp-demo-ai{margin:6px 0;display:flex;flex-direction:column;gap:6px}.imp-demo-ai select{max-width:100%}
