@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.0 (2026-12-07)
+
+### Features
+- update an existing tutorial (match by name keeps progress, diff, dry run, new immutable version, download as markdown, map marks)
+
 ## 0.58.0 (2026-12-06)
 
 ### Features
