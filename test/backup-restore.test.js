@@ -15,7 +15,7 @@ const TST = (f) => path.join(ROOT, 'hosted/test', f);
 const psql = (db, args, input) => execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', db, ...args], { input, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PGOPTIONS: '-c client_min_messages=warning' } });
 let pgOk = true; try { psql('postgres', ['-c', 'select 1']); } catch { pgOk = false; }
 const t = pgOk ? test : test.skip;
-const MIGRATE = ['001_init.sql', '004_sync.sql', '005_tutorials.sql', '006_library.sql', '007_create.sql'];
+const MIGRATE = ['001_init.sql', '004_sync.sql', '005_tutorials.sql', '006_library.sql', '007_create.sql', '008_update.sql'];
 const fresh = (db) => { psql('postgres', ['-c', `drop database if exists ${db}`, '-c', `create database ${db}`]); psql(db, ['-f', TST('stub-supabase.sql')]); };
 const migrate = (db, files) => psql(db, [], ['BEGIN;', ...files.map((f) => fs.readFileSync(SQL(f), 'utf8')), 'COMMIT;'].join('\n'));
 const connect = async (db) => { const c = new pg.Client({ database: db }); await c.connect(); return c; };

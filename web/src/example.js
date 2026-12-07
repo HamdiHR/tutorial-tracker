@@ -52,3 +52,14 @@ Test it on a real text file and check the counts by hand.
 `;
 
 export const exampleFiles = () => EXAMPLE_FILES.map((f) => ({ file: new File([f.text], f.name, { type: 'text/markdown' }), path: 'web-basics/' + f.name }));
+
+// Version 2 of the example, for trying "update a tutorial": one ticket renamed, one step reworded, one step added, one ticket removed, one new sprint file.
+const sprint4 = sprint(4, 'Projects', 'Put it all together.', [['Build a small page', [['Plan the page', 'Sketch the page on paper first.'], ['Build it', 'Use what you learned in sprints 1 to 3.'], ['Verify it', 'Show it to a friend and ask what is unclear.']]]]);
+export const EXAMPLE_FILES_V2 = [
+  EXAMPLE_FILES[0],
+  { name: '01-html.md', text: EXAMPLE_FILES[1].text.replace('## 1.1 Browser and HTTP', '## 1.1 How the web works').replace('A browser asks a server for a file and shows it.', 'A browser asks a server for a file and shows it. The server answers with a status code such as 200.') },
+  { name: '02-css.md', text: EXAMPLE_FILES[2].text.replace('### Verify the spacing', '### Add a media query\n\nMake the page change at a narrow width.\n\n### Verify the spacing') },
+  { name: '03-javascript.md', text: EXAMPLE_FILES[3].text.slice(0, EXAMPLE_FILES[3].text.indexOf('## 3.2 Events')) },
+  { name: '04-projects.md', text: sprint4 },
+];
+export const exampleFilesV2 = () => EXAMPLE_FILES_V2.map((f) => ({ file: new File([f.text], f.name, { type: 'text/markdown' }), path: 'web-basics/' + f.name }));

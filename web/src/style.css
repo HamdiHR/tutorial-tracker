@@ -675,3 +675,10 @@ p.err { color: var(--bad, #f87171); }
 .map-details{margin-top:8px;padding:12px 14px;border:1px solid var(--line2,#303846);border-radius:12px;background:rgba(255,255,255,.02);display:flex;flex-direction:column;gap:8px}
 .map-details .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .map-details input.text-input{flex:1;min-width:160px}
+/* update */
+.imp-diff{display:flex;flex-direction:column;gap:6px;padding:12px 14px;margin:8px 0;border:1px solid #7aa2ff55;border-radius:12px;background:rgba(122,162,255,.06)}
+.imp-chips{display:flex;gap:6px;flex-wrap:wrap}
+.imp-diff details{margin:2px 0}.imp-diff ul{margin:4px 0 4px 18px;padding:0}
+.map-node.mk-added{border-color:#3fb27f;box-shadow:0 0 0 1px #3fb27f55}.map-node.mk-changed,.map-node.mk-renamed,.map-node.mk-moved{border-color:#e3a93b;box-shadow:0 0 0 1px #e3a93b55}
+.map-mark{font-size:11px;color:#e3a93b}.map-mark.added{color:#3fb27f}.lg.box.mk-added{border:2px solid #3fb27f}.lg.box.mk-changed{border:2px solid #e3a93b}
+.lib-card{display:flex;flex-direction:column;gap:8px}.lib-open{color:inherit;text-decoration:none;display:flex;flex-direction:column;gap:4px}.lib-actions{display:flex;gap:6px}

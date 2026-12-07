@@ -131,3 +131,32 @@ DO $$ BEGIN
   BEGIN PERFORM tt_create_tutorial('x', '', 'en', '{"schema":1,"tickets":[]}', 'ffffffffffffffffffff'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS signed-out callers are refused'; END;
   PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', true);
 END $$;
+RESET ROLE;
+
+-- ---- 008: update a tutorial I own
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ DECLARE tid uuid; r jsonb; p1 jsonb := '{"schema":1,"title":"U","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"x","title":"X","body":"x"},{"key":"y","title":"Y","body":"y"}]}]}';
+  p2 jsonb := '{"schema":1,"title":"U","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"x","title":"X","body":"x2"}]}]}';
+BEGIN
+  tid := (tt_create_tutorial('U', '', 'en', p1, 'u1u1u1u1u1u1u1u1u1u1')->>'id')::uuid;
+  RESET ROLE;
+  INSERT INTO tt_user_steps (user_id, tutorial_id, ticket_id, step_key, done) VALUES ('00000000-0000-0000-0000-000000000002', tid, 'S1-a', 'x', true), ('00000000-0000-0000-0000-000000000002', tid, 'S1-a', 'y', true);
+  SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+  r := tt_update_tutorial(tid, 'U', '', p2, 'u2u2u2u2u2u2u2u2u2u2', true);
+  IF NOT ((r->>'dry')::boolean AND (r->>'version')::int = 2 AND (r->>'kept_done')::int = 1 AND (r->>'lost_done')::int = 1) THEN RAISE EXCEPTION 'FAIL dry run numbers %', r; END IF;
+  IF (SELECT latest_version FROM tt_tutorials WHERE id = tid) <> 1 THEN RAISE EXCEPTION 'FAIL dry run wrote'; END IF;
+  r := tt_update_tutorial(tid, 'U2', '', p2, 'u2u2u2u2u2u2u2u2u2u2');
+  IF (r->>'version')::int <> 2 OR (SELECT latest_version FROM tt_tutorials WHERE id = tid) <> 2 OR (SELECT title FROM tt_tutorials WHERE id = tid) <> 'U2' THEN RAISE EXCEPTION 'FAIL update %', r; END IF;
+  IF (SELECT count(*) FROM tt_tutorial_versions WHERE tutorial_id = tid) <> 2 THEN RAISE EXCEPTION 'FAIL old version not kept'; END IF;
+  r := tt_update_tutorial(tid, 'U2', '', p2, 'u2u2u2u2u2u2u2u2u2u2');
+  IF (r->>'changed')::boolean THEN RAISE EXCEPTION 'FAIL same content made a new version'; END IF;
+  RAISE NOTICE 'PASS update adds a version, dry run only measures, same content changes nothing';
+  -- someone else, the built-in tutorial, and bad content are refused
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+  BEGIN PERFORM tt_update_tutorial(tid, 'X', '', p2, 'u3u3u3u3u3u3u3u3u3u3'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000002', true);
+  BEGIN PERFORM tt_update_tutorial('00000000-0000-4000-8000-000000000001', 'X', '', p2, 'u3u3u3u3u3u3u3u3u3u3'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_update_tutorial(tid, 'X', '', '{"schema":2}', 'u3u3u3u3u3u3u3u3u3u3'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%not a tutorial pack%' THEN RAISE; END IF; END;
+  RAISE NOTICE 'PASS only the owner can update; built-in and bad packs are refused';
+END $$;
+RESET ROLE;

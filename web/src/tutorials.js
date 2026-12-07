@@ -49,10 +49,12 @@ export async function libraryView(root) {
     zone,
     h('div', { class: 'lib-grid' }, ...lib.map((t) => {
       const on = S.tutorial && S.tutorial.id === t.id;
-      return h('a', { class: 'lib-card' + (on ? ' on' : ''), href: `#/open/${encodeURIComponent(t.slug)}` },
-        h('strong', {}, t.title), on ? h('span', { class: 'badge soft' }, 'Open') : null,
-        t.description ? h('p', { class: 'muted small' }, t.description) : null,
-        h('span', { class: 'muted small' }, `${t.steps_done} step${t.steps_done === 1 ? '' : 's'} done`));
+      return h('div', { class: 'lib-card' + (on ? ' on' : ''), dataset: { slug: t.slug } },
+        h('a', { class: 'lib-open', href: `#/open/${encodeURIComponent(t.slug)}` },
+          h('strong', {}, t.title), on ? h('span', { class: 'badge soft' }, 'Open') : null,
+          t.description ? h('p', { class: 'muted small' }, t.description) : null,
+          h('span', { class: 'muted small' }, `${t.steps_done} step${t.steps_done === 1 ? '' : 's'} done · version ${t.latest_version || 1}`)),
+        t.owned && !t.builtin ? h('div', { class: 'lib-actions' }, h('a', { class: 'btn', href: `#/import/${encodeURIComponent(t.slug)}`, dataset: { update: t.slug } }, 'Update')) : null);
     }))));
 }
 
