@@ -14,9 +14,11 @@ import { aiPanel } from './import-ai.js';
 import { filesPanel } from './import-files.js';
 import { mergePacks } from '../../hosted/pack-merge.js';
 import { takeHandedOver } from './drop.js';
-import { exampleFiles, EXAMPLE_FILES, MESSY_NOTES } from './example.js';
+import { exampleFiles, exampleFilesV2, EXAMPLE_FILES, MESSY_NOTES } from './example.js';
 import { makeZip } from './zip.js';
 import { mapView } from './map.js';
+import { matchPacks } from '../../hosted/pack-diff.js';
+import { packToFiles } from '../../hosted/pack-md.js';
 
 const MAX_BYTES = 1_000_000; // a document this large is far beyond what a pack can hold (4 MB, 3000 steps); refuse early with a clear message
 const PAGE = 100; // tickets shown per sprint before "Show more"
@@ -25,7 +27,16 @@ const LEVELS = [['auto', 'Automatic'], ['0', 'Not used'], ['1', 'Heading 1  #'],
 const sureness = (c) => (c >= 0.8 ? ['good', 'Looks well structured'] : c >= 0.5 ? ['mid', 'Check the structure below'] : ['low', 'The structure is a guess: check it, or add headings']);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
-export async function importView(root) {
+export async function importView(root, updateSlug) {
+  // Update mode (#/import/<slug>): the same screen, but the result is matched to a tutorial I already have and saved as its next version.
+  const up = { tut: null, old: null, version: 0, m: null };
+  if (updateSlug) {
+    const t = (S.library || []).find((x) => x.slug === updateSlug);
+    const back = h('a', { class: 'btn', href: '#/library' }, 'Back to Tutorials');
+    if (!t || !t.owned || t.builtin) { root.replaceChildren(h('div', { class: 'pad' }, h('h1', {}, 'Update a tutorial'), h('p', { class: 'muted' }, 'You can only update tutorials you created yourself.'), back)); return; }
+    try { const got = await api.getPack(t.id); Object.assign(up, { tut: t, old: got.pack, version: got.version }); }
+    catch (e) { root.replaceChildren(h('div', { class: 'pad' }, h('h1', {}, 'Update ' + t.title), h('p', { class: 'imp-err' }, e.network ? 'You are offline. Connect to the internet to update a tutorial.' : e.message), back)); return; }
+  }
   let text = '', busy = false, timer = null, last = null, notice = '';
   let edits = [];
   const open = new Set(), shown = new Map(); // which sprints/tickets are expanded, how many tickets of a sprint are listed
@@ -33,6 +44,7 @@ export async function importView(root) {
   let aiRes = null; // {pack, report} when the AI structured the current text; replaces the automatic import until "Back to automatic"
   const sel = { sprint: 'auto', ticket: 'auto', step: 'auto' };
   const title = h('input', { type: 'text', placeholder: 'Title (taken from the document)', class: 'imp-title', spellcheck: false });
+  if (up.old) title.value = up.old.title;
   const area = h('textarea', { class: 'imp-text', rows: 12, placeholder: 'Paste your markdown here…', spellcheck: false });
   const file = h('input', { type: 'file', accept: '.md,.markdown,.txt,text/markdown,text/plain' });
   const status = h('p', { class: 'muted small' });
@@ -48,7 +60,8 @@ export async function importView(root) {
   const ai = aiPanel({ getText: () => docText(), getTitle: () => title.value.trim(),
     onResult: (r) => { aiRes = r; edits = []; open.clear(); shown.clear(); textEditing = null; notice = ''; render(); },
     onReset: () => { aiRes = null; edits = []; open.clear(); shown.clear(); notice = ''; render(); } });
-  const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, 'Create tutorial');
+  const CREATE = updateSlug ? 'Update tutorial' : 'Create tutorial';
+  const create = h('button', { class: 'btn primary', type: 'button', disabled: true, onClick: save }, CREATE);
   const levelSel = (key, label) => h('label', { class: 'imp-sel' }, h('span', {}, label),
     h('select', { onChange: (e) => { if (aiRes) { notice = 'Heading levels do not apply to a structure made by the AI. Press "Back to automatic structure" first.'; render(); return; } sel[key] = e.target.value; startOver(); run(); } }, LEVELS.map(([v, t]) => h('option', { value: v }, t))));
 
@@ -207,8 +220,9 @@ export async function importView(root) {
     const st = report.structure;
     const lv = (n) => (n ? `heading ${n}` : 'not used');
     const tree = viewMode === 'map'
-      ? h('div', { class: 'imp-map' }, mapView(pack, { selected: picked, onSelect: (kind, id) => { picked = { kind, id }; render(); } }), mapDetails(pack))
+      ? h('div', { class: 'imp-map' }, mapView(pack, { marks: up.m?.diff.markNew || null, selected: picked, onSelect: (kind, id) => { picked = { kind, id }; render(); } }), mapDetails(pack))
       : h('div', { class: 'imp-tree' }, pack.sprints.map((sp) => sprintBlock(pack, sp)));
+    up.m = up.old && report.ok ? matchPacks(up.old, pack) : null;
     const views = h('div', { class: 'imp-views', role: 'group', 'aria-label': 'How to look at the result' },
       ['outline', 'map'].map((v) => h('button', { type: 'button', class: 'btn', dataset: { view: v }, 'aria-pressed': String(viewMode === v), onClick: () => { viewMode = v; render(); } }, v === 'map' ? 'Map' : 'Outline')));
     out.replaceChildren(
@@ -220,17 +234,42 @@ export async function importView(root) {
       h('div', { class: 'imp-bar' }, h('span', { class: 'muted small' }, edits.length ? `${plural(edits.length, 'edit')} so far` : 'Open a sprint or ticket to rename, reorder, merge, delete or edit text before you create it.'),
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits.pop(); notice = ''; render(); } }, 'Undo last edit') : null,
         edits.length ? h('button', { class: 'btn', type: 'button', onClick: () => { edits = []; notice = ''; render(); } }, 'Undo all') : null),
-      views, tree);
+      up.m ? diffPanel(up.m.diff) : null, views, tree);
     const tr = out.querySelector('.imp-tree'); if (tr) tr.scrollTop = keepScroll;
     if (!title.value.trim()) title.placeholder = pack.title;
-    create.disabled = !report.ok || busy;
+    create.disabled = !report.ok || busy || !!(up.m && up.m.diff.same && (title.value.trim() || up.old.title) === up.old.title);
   }
+  /** What will change compared with the saved tutorial. */
+  function diffPanel(d) {
+    const n = d.tickets, s = d.sprints, st = d.steps, v = up.version;
+    if (d.same) return h('div', { class: 'imp-diff', dataset: { diff: 'same' } }, h('strong', {}, `No changes compared with version ${v}.`), h('span', { class: 'muted small' }, 'Edit a file or add one to see what an update would change.'));
+    const chip = (k, label, count) => (count ? h('span', { class: 'imp-chip ' + k }, `${label} ${count}`) : null);
+    const list = (title, items) => (items.length ? h('details', {}, h('summary', {}, `${title} (${items.length})`), h('ul', { class: 'small' }, items.slice(0, 40).map((x) => h('li', {}, x)))) : null);
+    return h('div', { class: 'imp-diff', dataset: { diff: 'changes' } },
+      h('strong', {}, `What will change: version ${v} → ${v + 1}`),
+      h('div', { class: 'imp-chips' }, chip('good', '＋ tickets', n.added.length), chip('mid', '✎ changed', n.changed.length), chip('mid', '✎ renamed', n.renamed.length), chip('mid', '⇄ moved', n.moved.length), chip('low', '− removed', n.removed.length),
+        chip('good', '＋ sprints', s.added.length), chip('low', '− sprints', s.removed.length), chip('mid', 'steps +/−/✎', `${st.added}/${st.removed}/${st.changed}`)),
+      h('p', { class: 'muted small' }, 'What you already ticked or noted stays where the ticket and step are matched by name. Parts that are removed stop counting; they are kept, so they come back if you bring them back.'),
+      list('Removed tickets', n.removed.map((x) => `${x.title} (${plural(x.steps, 'step')})`)), list('Renamed tickets', n.renamed.map((x) => `${x.from} → ${x.to}`)),
+      list('Moved tickets', n.moved.map((x) => `${x.title}: ${x.from} → ${x.to}`)), list('New sprints', s.added), list('Removed sprints', s.removed), list('Renamed sprints', s.renamed.map((x) => `${x.from} → ${x.to}`)));
+  }
+  const slugName = (t) => String(t).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'tutorial';
+  const download = (files, name) => {
+    const blob = new Blob([makeZip(files)], { type: 'application/zip' });
+    const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  };
   /** Example files and a simulated AI, so the whole flow can be tried without a key and without tokens. */
   function demoRow() {
     const zip = () => {
       const blob = new Blob([makeZip(EXAMPLE_FILES.map((f) => ({ name: 'web-basics/' + f.name, text: f.text })).concat([{ name: 'web-basics/messy-notes.md', text: MESSY_NOTES }]))], { type: 'application/zip' });
       const a = h('a', { href: URL.createObjectURL(blob), download: 'tutorial-example.zip' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
     };
+    if (updateSlug) return h('div', { class: 'imp-demo' },
+      h('strong', {}, 'Start from the tutorial you have'),
+      h('span', { class: 'muted small' }, 'Download it as markdown (one file per sprint), change the files in any editor, then drop them back here. Or try the demo: version 2 of the example.'),
+      h('div', { class: 'imp-drop-btns', style: 'justify-content:flex-start' },
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'current' }, onClick: () => download(packToFiles(up.old).map((f) => ({ name: slugName(up.tut.title) + '/' + f.name, text: f.text })), slugName(up.tut.title) + '.zip') }, 'Download the current tutorial (.zip)'),
+        h('button', { class: 'btn', type: 'button', dataset: { demo: 'v2' }, onClick: async () => { if (fp.files.length && !window.confirm('Replace the files you added?')) return; fp.clear(); startOver(); await fp.add(exampleFilesV2()); run(); } }, 'Load version 2 of the example')));
     return h('div', { class: 'imp-demo' },
       h('strong', {}, 'Try it with no key and no tokens'),
       h('span', { class: 'muted small' }, 'An example tutorial (4 files, one per sprint) and a messy notes document for the simulated AI. Nothing is sent anywhere.'),
@@ -267,6 +306,7 @@ export async function importView(root) {
     clearTimeout(timer);
     last = build(); // rebuilt from what is on screen right now (text, levels and edits), never from an older preview
     if (!last.report.ok) { render(); return; }
+    if (up.old) return saveUpdate();
     busy = true; create.disabled = true; create.textContent = 'Creating…'; status.textContent = ''; status.className = 'muted small';
     try {
       const made = await api.createTutorial(last.pack);
@@ -275,9 +315,26 @@ export async function importView(root) {
       if (t) openTutorial(t);
       location.hash = '#/';
     } catch (e) {
-      busy = false; create.disabled = false; create.textContent = 'Create tutorial';
+      busy = false; create.disabled = false; create.textContent = CREATE;
       status.className = 'imp-err small'; status.textContent = e.network ? 'You are offline. Connect to the internet to create a tutorial.' : e.message;
     }
+  }
+  async function saveUpdate() {
+    const m = matchPacks(up.old, last.pack);
+    busy = true; create.disabled = true; create.textContent = 'Checking…'; status.textContent = ''; status.className = 'muted small';
+    const fail = (e) => { busy = false; create.disabled = false; create.textContent = CREATE; status.className = 'imp-err small'; status.textContent = e.network ? 'You are offline. Connect to the internet to update a tutorial.' : e.message; };
+    try {
+      const dry = await api.updateTutorial(up.tut.id, m.pack, true);
+      if (dry.changed === false) { busy = false; create.disabled = false; create.textContent = CREATE; status.textContent = 'Nothing changed, so there is nothing to save.'; return; }
+      const msg = `Save as version ${dry.version}?\n\n${plural(dry.kept_done, 'finished step')} stay finished.` + (dry.lost_done ? `\n${plural(dry.lost_done, 'finished step')} are in parts that no longer exist; they stop counting (kept, in case you bring those parts back).` : '') + (dry.lost_notes ? `\n${plural(dry.lost_notes, 'note or edit of yours')} belong to removed steps and will be hidden.` : '');
+      if (!window.confirm(msg)) { busy = false; create.disabled = false; create.textContent = CREATE; return; }
+      create.textContent = 'Updating…';
+      await api.updateTutorial(up.tut.id, m.pack, false);
+      await initTutorials();
+      const t = (S.library || []).find((x) => x.id === up.tut.id);
+      if (t) openTutorial(t);
+      location.hash = '#/'; setTimeout(() => location.reload(), 50); // start fresh with the new version
+    } catch (e) { fail(e); }
   }
   area.addEventListener('input', () => { if (fp.files.length) fp.clear(); text = area.value; startOver(); run(); });
   title.addEventListener('input', run);
@@ -290,8 +347,8 @@ export async function importView(root) {
   });
 
   root.replaceChildren(h('div', { class: 'pad imp' },
-    h('h1', {}, 'New tutorial'),
-    h('p', { class: 'muted' }, 'Drop many markdown files (one per sprint is fine) or a whole folder. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
+    h('h1', {}, updateSlug ? `Update ${up.tut.title}` : 'New tutorial'),
+    h('p', { class: 'muted' }, updateSlug ? `Now at version ${up.version}. Drop the edited files (or new ones). Tickets and steps are matched by name, so what you already ticked stays. You see what changes before anything is saved.` : 'Drop many markdown files (one per sprint is fine) or a whole folder. Headings become sprints, tickets and steps; you can fix the result before anything is saved.'),
     h('div', { class: 'imp-grid' },
       h('div', {}, demoRow(), fp.el, h('details', { class: 'imp-adv', open: !!text.trim() || undefined }, h('summary', {}, 'Or paste text, use a web address, or start from a sample'), tplSel, h('div', { class: 'imp-urlrow' }, urlInp, urlBtn), area), ai.el, title,
         h('details', { class: 'imp-adv' }, h('summary', {}, 'Change how headings are used'), h('div', { class: 'imp-sels' }, levelSel('sprint', 'Sprints'), levelSel('ticket', 'Tickets'), levelSel('step', 'Steps')),

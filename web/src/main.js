@@ -49,7 +49,7 @@ async function route() {
     if (!S.overview) await ovP; // first load only: the sidebar and views need the data
     const load = VIEWS[view === 't' && !a ? '' : view];
     if (view === 't' && a) await (await VIEWS.t()).ticketView(root, a, b);
-    else if (load) await (await load())[VIEW_FN[view]](root, ...(view === 'drift' ? ['open'] : []));
+    else if (load) await (await load())[VIEW_FN[view]](root, ...(view === 'drift' ? ['open'] : view === 'import' && a ? [a] : []));
     else await dashboardView(root);
     if (view === 'drift' || view === 'settings') enter(root);
   } catch (e) {

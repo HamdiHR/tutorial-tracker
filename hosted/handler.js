@@ -266,6 +266,16 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       if (!got?.pack) throw new HttpError(404, 'This tutorial has no content yet.');
       return { status: 200, json: got };
     }
+    // Update a tutorial I own with new content (the browser matched it to the old ids first). Adds an immutable version; `dry: true` only measures what
+    // would happen to my finished steps. Checked again here, like creating.
+    if (p === '/api/pack' && method === 'PUT' && tutorialId) {
+      const pack = body?.pack;
+      const v = validatePack(pack);
+      if (!v.ok) throw new HttpError(400, `This tutorial cannot be saved: ${v.errors.slice(0, 3).join(' ')}`);
+      const hash = createHash('sha256').update(canonicalJson(pack)).digest('hex');
+      const res = await rpc('tt_update_tutorial', { p_tutorial: tutorialId, p_title: pack.title, p_description: pack.description || '', p_pack: pack, p_hash: hash, p_dry: body?.dry === true }, token);
+      return { status: 200, json: res };
+    }
     // Restore from a backup file made by "Export my data": the rows in the file overwrite the current ones. Only the person's own rows (their token),
     // only steps that exist in the tutorial, activity history is not restored (it would double up).
     if (p === '/api/restore' && method === 'POST') {
