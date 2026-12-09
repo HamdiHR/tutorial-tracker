@@ -160,3 +160,19 @@ BEGIN
   RAISE NOTICE 'PASS only the owner can update; built-in and bad packs are refused';
 END $$;
 RESET ROLE;
+
+-- ---- 009: pause / archive / restore in my own library
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ DECLARE tid uuid; r jsonb; p1 jsonb := '{"schema":1,"title":"M","sprints":[{"id":"1","title":"S"}],"tickets":[{"id":"S1-a","sprint":"1","title":"A","steps":[{"key":"x","title":"X","body":"x"}]}]}';
+BEGIN
+  tid := (tt_create_tutorial('M', '', 'en', p1, 'm1m1m1m1m1m1m1m1m1m1')->>'id')::uuid;
+  PERFORM tt_set_enrollment(tid, 'paused');
+  IF (SELECT x->>'status' FROM jsonb_array_elements(tt_library()) x WHERE x->>'id' = tid::text) <> 'paused' THEN RAISE EXCEPTION 'FAIL pause not shown'; END IF;
+  PERFORM tt_set_enrollment(tid, 'archived'); PERFORM tt_set_enrollment(tid, 'active');
+  IF (SELECT x->>'status' FROM jsonb_array_elements(tt_library()) x WHERE x->>'id' = tid::text) <> 'active' THEN RAISE EXCEPTION 'FAIL restore'; END IF;
+  BEGIN PERFORM tt_set_enrollment(tid, 'deleted'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Unknown status%' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000001', true);
+  BEGIN PERFORM tt_set_enrollment(tid, 'archived'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RAISE NOTICE 'PASS pause, archive and restore change only my own enrolment; someone else cannot';
+END $$;
+RESET ROLE;

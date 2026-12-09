@@ -185,6 +185,14 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       return { status: 201, json: made };
     }
 
+    // Pause, archive or restore a tutorial in my library (only my own enrolment changes; progress stays).
+    const sm = /^\/api\/tutorials\/([^/]+)\/status$/.exec(p);
+    if (sm && method === 'PUT' && !tutorialId) {
+      if (!UUID.test(sm[1])) throw new HttpError(404, 'Unknown tutorial.');
+      const res = await rpc('tt_set_enrollment', { p_tutorial: sm[1].toLowerCase(), p_status: String(body?.status || '') }, token);
+      return { status: 200, json: res };
+    }
+
     // Fetch a markdown file for the importer (allowlisted file hosts only; see import-url.js). Needs a signed-in person, stores nothing.
     if (p === '/api/import-url' && method === 'POST' && !tutorialId) {
       try { return { status: 200, json: await fetchMarkdown(body?.url, { fetchImpl: importFetch }) }; }
