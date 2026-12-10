@@ -10,7 +10,7 @@ const f = (n, t) => ({ name: `${n}-${t.toLowerCase()}.md`, mimeType: 'text/markd
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
 
-  await p.click('#side a:has-text("Tutorials")');
+  await p.click('#side a[href="#/library"]');
   await p.waitForSelector('.lib-drop'); ok('tutorials page has a drop zone', await p.locator('.lib-drop').isVisible());
   await p.click('a:has-text("New tutorial")'); await p.waitForSelector('.imp-drop');
   await p.setInputFiles('.imp-files input[type=file][multiple]:not([webkitdirectory])', [f(10, 'Last'), f(2, 'Two'), f(1, 'One')]);

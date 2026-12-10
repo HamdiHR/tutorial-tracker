@@ -10,7 +10,7 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
 
-  await p.click('#side a:has-text("Tutorials")'); await p.click('a[data-demo=home]'); await p.waitForSelector('.imp-demo');
+  await p.click('#side a[href="#/library"]'); await p.click('a[data-demo=home]'); await p.waitForSelector('.imp-demo');
   ok('demo button opens the import screen with the simulated AI already on', await p.locator('.imp-demo-ai input[type=checkbox]').isChecked());
 
   // 1. the example tutorial (4 files) imports as 4 sprints

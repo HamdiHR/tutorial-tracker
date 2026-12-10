@@ -12,6 +12,7 @@ import { hasModal, openModal } from './modal.js';
 import { initPwa } from './pwa.js';
 import { engine } from './engine.js';
 import { initTutorials, openTutorial, libraryView } from './tutorials.js';
+import { todayView } from './today.js';
 
 const root = $('#view');
 // Everything except the first screen loads on demand, so the first load stays small.
@@ -39,10 +40,11 @@ async function route() {
   if (parts[0] === 'open') { // #/open/<slug>: switch tutorial, then go to its dashboard
     const t = (S.library || []).find((x) => x.slug === parts[1]);
     if (t) openTutorial(t);
-    location.hash = '#/';
+    location.hash = parts[2] ? '#/t/' + encodeURIComponent(parts[2]) : '#/';
     return;
   }
   const [view, a, b] = parts;
+  if (view === 'today' && S.hosted) { renderSidebar(); await todayView(root); window.scrollTo({ top: 0 }); return; }
   if (view === 'library') { renderSidebar(); await libraryView(root); window.scrollTo({ top: 0 }); return; }
   const ovP = beginNavigation();
   try {

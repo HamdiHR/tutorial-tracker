@@ -105,6 +105,9 @@ export const api = {
   /** Measure (dry) or save an update of a tutorial I own; needs the connection like creating. */
   updateTutorial: (id, pack, dry = false) => serverReq('PUT', `/api/t/${id}/pack`, { pack, dry }),
   setTutorialStatus: (id, status) => serverReq('PUT', `/api/tutorials/${id}/status`, { status }),
+  // Another tutorial's numbers for the Today page (the open tutorial's engine is not touched). Online only; the page keeps the last answer for offline.
+  overviewOf: (tid) => serverReq('GET', `/api/t/${tid}/overview`),
+  planOf: (tid, today) => serverReq('GET', `/api/t/${tid}/plan?today=${today}`),
   getPack: (id) => serverReq('GET', `/api/t/${id}/pack`),
   createTutorial: (pack) => serverReq('POST', '/api/tutorials', { pack }), // straight to the server: creating needs the connection and is not part of the offline outbox
   onboard: (body) => req('POST', '/api/onboarding', body),
