@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.2 (2026-12-09)
+
+### Other
+- pause, archive, restore, duplicate, export and import a tutorial (5a)
+
 ## 0.59.1 (2026-12-08)
 
 ### Other

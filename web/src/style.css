@@ -697,3 +697,11 @@ p.err { color: var(--bad, #f87171); }
   .imp-diff summary{min-height:44px;display:flex;align-items:center}
   .lib-drop{padding:14px}
 }
+/* Library management */
+.lib-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.lib-card.paused{opacity:.78}.lib-card.archived{opacity:.65}
+.lib-more{position:relative}.lib-more>summary{list-style:none;cursor:pointer}.lib-more>summary::-webkit-details-marker{display:none}
+.lib-more-menu{display:flex;flex-direction:column;gap:6px;margin-top:6px;padding:8px;border:1px solid var(--line2,#303846);border-radius:10px;background:var(--panel,#14181e)}
+.lib-msg{min-height:1.2em;margin:6px 0}.lib-msg.bad{color:#ff8a8a}
+.lib-arch{margin-top:14px}.lib-arch>summary{cursor:pointer;padding:8px 0}
+@media(max-width:700px){.lib-actions .btn,.lib-more-menu .btn,.lib-arch>summary{min-height:44px}}
