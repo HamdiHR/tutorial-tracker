@@ -25,7 +25,7 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   ok('steps done today are counted for the right tutorial', /1 done today/.test(await web.innerText()));
   ok('the top line adds them up', (await p.locator('.today-head .today-stat strong').first().innerText()) === '1');
   await web.locator('a[data-continue]').click(); await p.waitForSelector('#side .tut-switch strong:has-text("Web basics")');
-  ok('Continue opens that tutorial at the ticket', /#\/t\//.test(p.url()), p.url());
+  await p.waitForFunction(() => /#\/t\//.test(location.hash), null, { timeout: 8000 }).catch(() => {}); ok('Continue opens that tutorial at the ticket', /#\/t\//.test(p.url()), p.url());
   // pause the other one: it leaves the page
   await p.click('#side a[href="#/library"]'); await p.waitForSelector('.lib-card');
   await p.locator('.lib-card').filter({ hasText: 'Web basics' }).locator('button[data-act=pause]').click(); await p.waitForSelector('.lib-card[data-status=paused]');
