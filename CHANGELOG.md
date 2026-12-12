@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.6 (2026-12-12)
+
+### Other
+- Refresh on Today or Tutorials loads the full sidebar, same as navigating
+
 ## 0.59.5 (2026-12-12)
 
 ### Other
