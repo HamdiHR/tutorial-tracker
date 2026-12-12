@@ -64,7 +64,7 @@ export async function settingsView(root) {
   ];
   root.replaceChildren(h('div', { class: 'dash narrow' },
     h('h1', { class: 'page-title' }, 'Settings'),
-    hosted ? (await import('./account.js')).accountCards(sec) : localSecs(),
+    hosted ? [(await import('./account.js')).accountCards(sec), (await import('./ai-card.js')).aiCard(sec)] : localSecs(),
     sec('Performance log',
       h('p', { class: 'muted' }, 'Stays on this computer. If something freezes (for example while copying code), the moment is noted here so we can see what it was.'),
       perfBox,

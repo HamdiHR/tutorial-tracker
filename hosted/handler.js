@@ -185,6 +185,14 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       return { status: 201, json: made };
     }
 
+    // Pause, archive or restore a tutorial in my library (only my own enrolment changes; progress stays).
+    const sm = /^\/api\/tutorials\/([^/]+)\/status$/.exec(p);
+    if (sm && method === 'PUT' && !tutorialId) {
+      if (!UUID.test(sm[1])) throw new HttpError(404, 'Unknown tutorial.');
+      const res = await rpc('tt_set_enrollment', { p_tutorial: sm[1].toLowerCase(), p_status: String(body?.status || '') }, token);
+      return { status: 200, json: res };
+    }
+
     // Fetch a markdown file for the importer (allowlisted file hosts only; see import-url.js). Needs a signed-in person, stores nothing.
     if (p === '/api/import-url' && method === 'POST' && !tutorialId) {
       try { return { status: 200, json: await fetchMarkdown(body?.url, { fetchImpl: importFetch }) }; }
@@ -265,6 +273,16 @@ export function createHosted({ env = process.env, contentPath, fetchImpl = fetch
       const got = await rpc('tt_get_pack', { p_tutorial: tutorialId }, token);
       if (!got?.pack) throw new HttpError(404, 'This tutorial has no content yet.');
       return { status: 200, json: got };
+    }
+    // Update a tutorial I own with new content (the browser matched it to the old ids first). Adds an immutable version; `dry: true` only measures what
+    // would happen to my finished steps. Checked again here, like creating.
+    if (p === '/api/pack' && method === 'PUT' && tutorialId) {
+      const pack = body?.pack;
+      const v = validatePack(pack);
+      if (!v.ok) throw new HttpError(400, `This tutorial cannot be saved: ${v.errors.slice(0, 3).join(' ')}`);
+      const hash = createHash('sha256').update(canonicalJson(pack)).digest('hex');
+      const res = await rpc('tt_update_tutorial', { p_tutorial: tutorialId, p_title: pack.title, p_description: pack.description || '', p_pack: pack, p_hash: hash, p_dry: body?.dry === true }, token);
+      return { status: 200, json: res };
     }
     // Restore from a backup file made by "Export my data": the rows in the file overwrite the current ones. Only the person's own rows (their token),
     // only steps that exist in the tutorial, activity history is not restored (it would double up).

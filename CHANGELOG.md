@@ -1,5 +1,77 @@
 # Changelog
 
+## 0.59.7 (2026-12-12)
+
+### Fixes
+- Fix hosted-library e2e: click the card's open link (cards now have action buttons)
+
+## 0.59.6 (2026-12-12)
+
+### Other
+- Refresh on Today or Tutorials loads the full sidebar, same as navigating
+
+## 0.59.5 (2026-12-12)
+
+### Other
+- Sidebar stays usable when the page is opened straight on Today or Tutorials
+
+## 0.59.4 (2026-12-12)
+
+### Other
+- one global level and all plans together (5c)
+- today e2e: wait for the redirect
+
+## 0.59.3 (2026-12-10)
+
+### Other
+- Today page across all active tutorials (5b)
+
+## 0.59.2 (2026-12-09)
+
+### Other
+- pause, archive, restore, duplicate, export and import a tutorial (5a)
+
+## 0.59.1 (2026-12-08)
+
+### Other
+- Studio on phones: contained map, 44px targets, sticky details; phone e2e
+
+## 0.59.0 (2026-12-07)
+
+### Features
+- update an existing tutorial (match by name keeps progress, diff, dry run, new immutable version, download as markdown, map marks)
+
+## 0.58.0 (2026-12-06)
+
+### Features
+- Studio map in the import preview (lanes, boxes, arrows, details panel with rename, move, merge, delete)
+
+## 0.57.0 (2026-12-06)
+
+### Features
+- demo mode with a simulated AI, example tutorial and messy notes, example zip download
+
+## 0.56.1 (2026-12-06)
+
+### Other
+- Tutorials page and many-files import: drop files or a folder, one sprint per file, reorder, merge into one tutorial
+
+## 0.56.0 (2026-12-05)
+
+### Features
+- Structure with AI in the import screen, resumable and verbatim (phase 4b/4c)
+- AI import job core (phase 4b): windows, line-range blocks, lossless assemble, resume, rate-limit handling, coverage
+
+## 0.55.1 (2026-12-05)
+
+### Fixes
+- AI test picks a current model when the default is retired (Gemini 2.5 flash refused for new users)
+
+## 0.55.0 (2026-12-05)
+
+### Features
+- AI key vault, provider adapters (Gemini, OpenRouter, Anthropic) and Test my key (phase 4a)
+
 ## 0.54.1 (2026-12-05)
 
 ### Fixes

@@ -12,6 +12,7 @@ import { hasModal, openModal } from './modal.js';
 import { initPwa } from './pwa.js';
 import { engine } from './engine.js';
 import { initTutorials, openTutorial, libraryView } from './tutorials.js';
+import { todayView } from './today.js';
 
 const root = $('#view');
 // Everything except the first screen loads on demand, so the first load stays small.
@@ -39,17 +40,25 @@ async function route() {
   if (parts[0] === 'open') { // #/open/<slug>: switch tutorial, then go to its dashboard
     const t = (S.library || []).find((x) => x.slug === parts[1]);
     if (t) openTutorial(t);
-    location.hash = '#/';
+    location.hash = parts[2] ? '#/t/' + encodeURIComponent(parts[2]) : '#/';
     return;
   }
   const [view, a, b] = parts;
-  if (view === 'library') { renderSidebar(); await libraryView(root); window.scrollTo({ top: 0 }); return; }
+  if ((view === 'today' && S.hosted) || view === 'library') {
+    // These pages do not need the open tutorial, but the sidebar does: load it in the background so a refresh shows the same full sidebar as navigating here.
+    const ovP = S.overview ? null : beginNavigation();
+    renderSidebar();
+    await (view === 'today' ? todayView(root) : libraryView(root));
+    window.scrollTo({ top: 0 });
+    if (ovP) { await ovP.catch(() => {}); endNavigation(); renderSidebar(); }
+    return;
+  }
   const ovP = beginNavigation();
   try {
     if (!S.overview) await ovP; // first load only: the sidebar and views need the data
     const load = VIEWS[view === 't' && !a ? '' : view];
     if (view === 't' && a) await (await VIEWS.t()).ticketView(root, a, b);
-    else if (load) await (await load())[VIEW_FN[view]](root, ...(view === 'drift' ? ['open'] : []));
+    else if (load) await (await load())[VIEW_FN[view]](root, ...(view === 'drift' ? ['open'] : view === 'import' && a ? [a] : []));
     else await dashboardView(root);
     if (view === 'drift' || view === 'settings') enter(root);
   } catch (e) {
