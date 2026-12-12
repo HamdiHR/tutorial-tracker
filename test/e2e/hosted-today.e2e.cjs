@@ -35,6 +35,11 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.goto(U + '#/today'); await p.waitForSelector('.today-card');
   ok('a paused tutorial is not on the Today page', (await p.locator('.today-card:has-text("Web basics")').count()) === 0 && /1 paused tutorial/.test(await p.locator('.today').innerText()));
   await p.locator('.today a[href="#/library"]').click(); await p.waitForSelector('.lib-card'); await p.locator('.lib-card').filter({ hasText: 'Web basics' }).locator('button[data-act=resume]').click(); await p.waitForSelector('.lib-card[data-status=active]:has-text("Web basics")');
+  // a refresh straight on the Today page keeps a usable sidebar
+  await p.goto(U + '#/today'); await p.waitForSelector('.today-card'); await p.reload(); await p.waitForSelector('.today-card');
+  ok('refresh on Today: the sidebar is not empty', (await p.locator('#side a[href="#/library"]').count()) >= 1 && (await p.locator('#side a[href="#/today"].on').count()) === 1);
+  await p.goto(U + '#/library'); await p.reload(); await p.waitForSelector('.lib-card');
+  ok('refresh on Tutorials: the sidebar is not empty', (await p.locator('#side a[href="#/today"]').count()) === 1);
   // offline: last numbers come from this device
   await p.goto(U + '#/today'); await p.waitForFunction(() => document.querySelectorAll('.today-card').length === 2); await p.waitForTimeout(600);
   await ctx.setOffline(true); await p.evaluate(() => { location.hash = '#/library'; }); await p.evaluate(() => { location.hash = '#/today'; });

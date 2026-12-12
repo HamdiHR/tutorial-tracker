@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.5 (2026-12-12)
+
+### Other
+- Sidebar stays usable when the page is opened straight on Today or Tutorials
+
 ## 0.59.4 (2026-12-12)
 
 ### Other

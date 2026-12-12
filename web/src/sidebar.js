@@ -22,7 +22,15 @@ function signature(ov, route) {
 export function renderSidebar() {
   const root = document.getElementById('side');
   const ov = S.overview;
-  if (!ov) { if (location.hash.startsWith('#/library')) root.replaceChildren(h('div', { class: 'brand' }, h('strong', {}, 'Tutorial Tracker')), switcher()); return; }
+  if (!ov) { // the page was opened straight on Tutorials or Today (no tutorial engine loaded yet): a small sidebar with the way around
+    if (/^#\/(library|today)/.test(location.hash)) {
+      const on = location.hash.startsWith('#/today') ? 'today' : 'library';
+      const lk = (href, key, icon, label) => h('a', { href, class: on === key ? 'on' : '' }, h('span', { class: 'ni' }, icon), label);
+      root.replaceChildren(h('div', { class: 'brand' }, h('strong', {}, 'Tutorial Tracker')), switcher(),
+        h('nav', { class: 'nav' }, lk('#/', '', '◧', 'Open the current tutorial'), S.hosted && (S.library || []).length > 1 ? lk('#/today', 'today', '☀', 'Today (all tutorials)') : null, S.hosted ? lk('#/library', 'library', '▤', 'Tutorials') : null));
+    }
+    return;
+  }
   const route = (location.hash.slice(1) || '/').split('/')[1] || '';
   const sig = signature(ov, route);
   if (sig === lastSig && root.firstChild) return;
