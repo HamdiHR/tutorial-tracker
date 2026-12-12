@@ -24,14 +24,14 @@ const pack = { schema: 1, title: 'Tiny tutorial', description: 'two sprints', sp
   const sprintsBefore = await p.locator('#side details.sprint').count();
   await p.click('.tut-switch'); await p.waitForSelector('.lib-card');
   ok('library lists both', (await p.locator('.lib-card').count()) === 2);
-  await p.click('.lib-card:has-text("Tiny tutorial")'); await p.waitForSelector('#side .tut-switch strong:has-text("Tiny tutorial")', { timeout: 15000 });
+  await p.click('.lib-card:has-text("Tiny tutorial") .lib-open'); await p.waitForSelector('#side .tut-switch strong:has-text("Tiny tutorial")', { timeout: 15000 });
   await p.waitForFunction(() => document.querySelectorAll('#side details.sprint').length === 2, null, { timeout: 15000 });
   ok('second tutorial shows its own two sprints', (await p.locator('#side details.sprint').count()) === 2 && sprintsBefore > 2);
   await p.goto(U + '#/t/S1-T01'); await p.waitForSelector('text=Download it', { timeout: 15000 });
   ok('its step text comes from the pack', true);
   await p.reload(); await p.waitForSelector('#side .tut-switch strong:has-text("Tiny tutorial")', { timeout: 15000 }); await p.waitForSelector('text=Download it', { timeout: 15000 });
   ok('remembers the open tutorial after a reload', true);
-  await p.goto(U + '#/library'); await p.click('.lib-card:not(.on)'); await p.waitForFunction((n) => document.querySelectorAll('#side details.sprint').length === n, sprintsBefore, { timeout: 15000 });
+  await p.goto(U + '#/library'); await p.click('.lib-card:not(.on) .lib-open'); await p.waitForFunction((n) => document.querySelectorAll('#side details.sprint').length === n, sprintsBefore, { timeout: 15000 });
   ok('back to tutorial #1', true);
   done(errs); await b.close();
 })().catch((e) => { console.log('FAIL', e.message.slice(0, 400)); process.exit(1); });

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.7 (2026-12-12)
+
+### Fixes
+- Fix hosted-library e2e: click the card's open link (cards now have action buttons)
+
 ## 0.59.6 (2026-12-12)
 
 ### Other
