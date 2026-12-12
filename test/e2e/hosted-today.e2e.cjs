@@ -24,6 +24,9 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.waitForFunction(() => /1 done today/.test([...document.querySelectorAll('.today-card')].map((c) => c.innerText).join('|')), null, { timeout: 15000 });
   ok('steps done today are counted for the right tutorial', /1 done today/.test(await web.innerText()));
   ok('the top line adds them up', (await p.locator('.today-head .today-stat strong').first().innerText()) === '1');
+  const me = await p.locator('[data-me]').innerText();
+  ok('one global level card adds XP of all tutorials', /Level 1 · Rookie/.test(me) && /10 XP in all tutorials/.test(me) && /No tutorial has a plan yet/.test(me), me.replace(/\s+/g, ' '));
+  ok('each card shows its own XP', /Lv 1 · 10 XP/.test(await web.innerText()));
   await web.locator('a[data-continue]').click(); await p.waitForSelector('#side .tut-switch strong:has-text("Web basics")');
   await p.waitForFunction(() => /#\/t\//.test(location.hash), null, { timeout: 8000 }).catch(() => {}); ok('Continue opens that tutorial at the ticket', /#\/t\//.test(p.url()), p.url());
   // pause the other one: it leaves the page

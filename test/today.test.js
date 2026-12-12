@@ -19,3 +19,15 @@ test('today: overdue first, then due, then done today', () => {
   const list = [mk('c', 0, 0, 5), mk('b', 0, 2, 0), mk('a', 1, 1, 0), mk('d', 0, 0, 0)].sort(urgency).map((x) => x.id);
   assert.deepEqual(list, ['a', 'b', 'c', 'd']);
 });
+
+import { globalPlayer, planTotals } from '../web/src/today-data.js';
+import { playerOf, xpOf } from '../server/badges.js';
+test('today: the global level uses the engine curve on the summed XP', () => {
+  for (const xp of [0, 10, 500, 2000, 12345]) assert.deepEqual(globalPlayer([{ xp: xp - 1 > 0 ? xp - 1 : 0 }, { xp: xp ? 1 : 0 }]), playerOf({ steps: xp / 10, tickets: 0, sprints: 0, edits: 0, notes: 0, driftResolved: 0 }));
+  assert.equal(xpOf({ steps: 1, tickets: 0, sprints: 0, edits: 0, notes: 0, driftResolved: 0 }), 10);
+});
+test('today: all plans together say ahead or behind', () => {
+  const r = [{ plan: { expected: 10, actual: 6, workday: true } }, { plan: { expected: 4, actual: 7, workday: true } }, { plan: null }];
+  assert.deepEqual(planTotals(r), { plans: 2, expected: 14, actual: 13, behind: 1, ahead: 0 });
+  assert.equal(planTotals([{ plan: null }]).plans, 0);
+});
