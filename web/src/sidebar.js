@@ -44,6 +44,7 @@ export function renderSidebar() {
     link('#/achievements', 'achievements', '✦', 'Achievements', h('span', { class: 'badge soft' }, `${pl.unlocked}/${pl.total}`)),
     link('#/drift', 'drift', '⚑', 'Drift inbox', ov.driftOpen ? h('span', { class: 'badge' }, ov.driftOpen) : null),
     link('#/settings', 'settings', '⚙', 'Settings'),
+    S.hosted && (S.library || []).length > 1 ? link('#/today', 'today', '☀', 'Today (all tutorials)', null) : null,
     S.hosted ? link('#/library', 'library', '▤', 'Tutorials', null) : null);
 
   const tree = h('div', { class: 'tree' });

@@ -9,7 +9,7 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.goto(U); await p.waitForSelector('.auth-card'); await p.click('text=Create account');
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
-  await p.click('#side a:has-text("Tutorials")'); await p.click('a:has-text("New tutorial")'); await p.click('.imp-adv summary'); await p.waitForSelector('.imp-text');
+  await p.click('#side a[href="#/library"]'); await p.click('a:has-text("New tutorial")'); await p.click('.imp-adv summary'); await p.waitForSelector('.imp-text');
   const head = async () => (await p.locator('.imp-head').innerText()).replace(/\s+/g, ' ');
 
   // template

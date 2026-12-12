@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.3 (2026-12-10)
+
+### Other
+- Today page across all active tutorials (5b)
+
 ## 0.59.2 (2026-12-09)
 
 ### Other

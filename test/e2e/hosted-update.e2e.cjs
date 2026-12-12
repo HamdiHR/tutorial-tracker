@@ -10,14 +10,14 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
 
   // make tutorial v1 from the example
-  await p.click('#side a:has-text("Tutorials")'); await p.waitForSelector('.lib-drop');
+  await p.click('#side a[href="#/library"]'); await p.waitForSelector('.lib-drop');
   ok('the built-in tutorial has no Update button', (await p.locator('a[data-update]').count()) === 0);
   await p.click('a:has-text("New tutorial")'); await p.waitForSelector('.imp-demo');
   await p.click('button[data-demo=files]'); await p.waitForFunction(() => /4 sprints/.test(document.querySelector('.imp-head')?.innerText || ''), null, { timeout: 8000 });
   await p.click('button:has-text("Create tutorial")'); await p.waitForSelector('#side .tut-switch strong:has-text("Web basics")', { timeout: 15000 });
 
   // update it
-  await p.click('#side a:has-text("Tutorials")'); await p.waitForSelector('a[data-update]');
+  await p.click('#side a[href="#/library"]'); await p.waitForSelector('a[data-update]');
   ok('library card shows its version', (await p.locator('.lib-card[data-slug]').filter({ hasText: 'Web basics' }).innerText()).includes('version 1'));
   await p.click('a[data-update]'); await p.waitForSelector('h1:has-text("Update Web basics")');
   ok('update screen says which version it is at', (await p.locator('.imp p').first().innerText()).includes('version 1'));
@@ -38,7 +38,7 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await reloaded;
   ok('confirm names the new version', /version 2/.test(msg), msg);
   await p.waitForSelector('#side .tut-switch strong:has-text("Web basics")', { timeout: 15000 });
-  await p.click('#side a:has-text("Tutorials")'); await p.waitForSelector('a[data-update]');
+  await p.click('#side a[href="#/library"]'); await p.waitForSelector('a[data-update]');
   ok('library now shows version 2', (await p.locator('.lib-card[data-slug]').filter({ hasText: 'Web basics' }).innerText()).includes('version 2'));
   await p.click('a[data-update]'); await p.waitForSelector('h1:has-text("Update Web basics")');
   ok('update screen is now at version 2', (await p.locator('.imp p').first().innerText()).includes('version 2'));

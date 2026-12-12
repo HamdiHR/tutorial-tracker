@@ -10,11 +10,11 @@ execFileSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', '-d', 'tt_test'], { i
   await p.goto(U); await p.waitForSelector('.auth-card'); await p.click('text=Create account');
   await p.fill('input[name=email]', 'owner@x.com'); await p.fill('input[name=password]', 'password123'); await p.fill('input[name=again]', 'password123'); await p.click('button[type=submit]');
   await p.waitForSelector('.ob-choice'); await p.click('.ob-choice >> nth=0'); await p.waitForSelector('.hero2', { timeout: 15000 });
-  await p.click('#side a:has-text("Tutorials")'); await p.waitForSelector('.lib-drop');
+  await p.click('#side a[href="#/library"]'); await p.waitForSelector('.lib-drop');
   await p.click('a:has-text("New tutorial")'); await p.waitForSelector('.imp-demo');
   await p.click('button[data-demo=files]'); await p.waitForFunction(() => /4 sprints/.test(document.querySelector('.imp-head')?.innerText || ''));
   await p.click('button:has-text("Create tutorial")'); await p.waitForSelector('#side .tut-switch strong:has-text("Web basics")', { timeout: 15000 });
-  await p.click('#side a:has-text("Tutorials")'); await p.waitForSelector('.lib-card[data-slug]');
+  await p.click('#side a[href="#/library"]'); await p.waitForSelector('.lib-card[data-slug]');
   const card = (t) => p.locator('.lib-card').filter({ hasText: t }).first();
   const status = async (t) => card(t).getAttribute('data-status');
 
