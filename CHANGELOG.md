@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.59.4 (2026-12-12)
+
+### Other
+- one global level and all plans together (5c)
+- today e2e: wait for the redirect
+
 ## 0.59.3 (2026-12-10)
 
 ### Other
