@@ -44,8 +44,15 @@ async function route() {
     return;
   }
   const [view, a, b] = parts;
-  if (view === 'today' && S.hosted) { renderSidebar(); await todayView(root); window.scrollTo({ top: 0 }); return; }
-  if (view === 'library') { renderSidebar(); await libraryView(root); window.scrollTo({ top: 0 }); return; }
+  if ((view === 'today' && S.hosted) || view === 'library') {
+    // These pages do not need the open tutorial, but the sidebar does: load it in the background so a refresh shows the same full sidebar as navigating here.
+    const ovP = S.overview ? null : beginNavigation();
+    renderSidebar();
+    await (view === 'today' ? todayView(root) : libraryView(root));
+    window.scrollTo({ top: 0 });
+    if (ovP) { await ovP.catch(() => {}); endNavigation(); renderSidebar(); }
+    return;
+  }
   const ovP = beginNavigation();
   try {
     if (!S.overview) await ovP; // first load only: the sidebar and views need the data
