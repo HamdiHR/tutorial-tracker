@@ -176,3 +176,114 @@ BEGIN
   RAISE NOTICE 'PASS pause, archive and restore change only my own enrolment; someone else cannot';
 END $$;
 RESET ROLE;
+
+-- ---- 010: organizations, roles, permissions (phase B1)
+INSERT INTO tt_allowed_emails VALUES ('c@x.com','member'),('d@x.com','member'),('e@x.com','member');
+INSERT INTO auth.users(id,email) VALUES ('00000000-0000-0000-0000-000000000003','c@x.com'),('00000000-0000-0000-0000-000000000004','d@x.com'),('00000000-0000-0000-0000-000000000005','e@x.com');
+SET ROLE authenticated; SET request.jwt.claim.sub = '00000000-0000-0000-0000-000000000002';
+DO $$ BEGIN
+  BEGIN PERFORM tt_create_org('Nope', 'x@x.com'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS only the platform owner creates organizations'; END;
+  BEGIN INSERT INTO tt_roles(org_id, name) VALUES (gen_random_uuid(), 'x'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS no direct writes to role tables'; END;
+END $$;
+RESET ROLE; SET ROLE anon;
+DO $$ BEGIN BEGIN PERFORM tt_my_orgs(); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN RAISE NOTICE 'PASS anon cannot call organization functions'; END; END $$;
+RESET ROLE; SET ROLE authenticated;
+DO $$ DECLARE
+  u1 text := '00000000-0000-0000-0000-000000000001'; u2 text := '00000000-0000-0000-0000-000000000002'; uc text := '00000000-0000-0000-0000-000000000003'; ud text := '00000000-0000-0000-0000-000000000004'; ue text := '00000000-0000-0000-0000-000000000005';
+  oid uuid; r jsonb; r_student uuid; r_admin uuid; r_chief uuid; r_owner uuid; r_instr uuid; m_d uuid; m_e uuid; m_c uuid; cid uuid; a_owner uuid; n int; rid uuid;
+BEGIN
+  -- platform owner creates an organization and invites its first admin
+  PERFORM set_config('request.jwt.claim.sub', u1, true);
+  oid := (tt_create_org('Harbor Skills Academy', 'C@x.com')->>'id')::uuid;
+  -- the platform owner is NOT a member of it, so sees nothing (isolation)
+  IF (SELECT count(*) FROM tt_orgs) <> 0 OR (SELECT count(*) FROM tt_roles) <> 0 OR tt_can(oid, 'member:view') THEN RAISE EXCEPTION 'FAIL non-member sees organization data'; END IF;
+  RAISE NOTICE 'PASS a non-member sees nothing of the organization';
+  -- first admin signs in and claims the invitation: gets Owner
+  PERFORM set_config('request.jwt.claim.sub', uc, true);
+  IF jsonb_array_length(tt_accept_invites()) <> 1 THEN RAISE EXCEPTION 'FAIL accept'; END IF;
+  IF jsonb_array_length(tt_accept_invites()) <> 0 THEN RAISE EXCEPTION 'FAIL second accept joined again'; END IF;
+  IF NOT tt_can(oid, 'workshop:publish') OR NOT tt_can(oid, 'anything:else') THEN RAISE EXCEPTION 'FAIL owner power'; END IF;
+  IF tt_my_orgs()->0->'permissions' <> '["*"]'::jsonb THEN RAISE EXCEPTION 'FAIL my_orgs %', tt_my_orgs(); END IF;
+  IF (SELECT count(*) FROM tt_roles WHERE org_id = oid) <> 8 THEN RAISE EXCEPTION 'FAIL starter roles'; END IF;
+  RAISE NOTICE 'PASS organization created with 8 starter roles; invitation claimed once, first admin is Owner';
+  SELECT id INTO r_student FROM tt_roles WHERE org_id = oid AND name = 'Student'; SELECT id INTO r_admin FROM tt_roles WHERE org_id = oid AND name = 'Admin';
+  SELECT id INTO r_chief FROM tt_roles WHERE org_id = oid AND name = 'Chief instructor'; SELECT id INTO r_owner FROM tt_roles WHERE org_id = oid AND name = 'Owner'; SELECT id INTO r_instr FROM tt_roles WHERE org_id = oid AND name = 'Instructor';
+  -- owner invites a student and an admin; they join
+  PERFORM tt_invite_member(oid, 'd@x.com', ARRAY[r_student]); PERFORM tt_invite_member(oid, 'e@x.com', ARRAY[r_admin]);
+  PERFORM set_config('request.jwt.claim.sub', ud, true); PERFORM tt_accept_invites();
+  PERFORM set_config('request.jwt.claim.sub', ue, true); PERFORM tt_accept_invites();
+  -- a student: sees the organization, not the members, roles, invitations or audit; cannot invite or manage
+  PERFORM set_config('request.jwt.claim.sub', ud, true);
+  IF (SELECT count(*) FROM tt_orgs) <> 1 OR (SELECT count(*) FROM tt_org_members) <> 1 OR (SELECT count(*) FROM tt_roles) <> 0 OR (SELECT count(*) FROM tt_invites) <> 0 OR (SELECT count(*) FROM tt_audit) <> 0 THEN RAISE EXCEPTION 'FAIL student sees too much'; END IF;
+  IF NOT tt_can(oid, 'workshop:view') OR tt_can(oid, 'workshop:publish') OR tt_can(oid, 'member:view') THEN RAISE EXCEPTION 'FAIL student permissions'; END IF;
+  BEGIN PERFORM tt_invite_member(oid, 'z@x.com', ARRAY[r_student]); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_save_role(oid, NULL, 'Hack', '', ARRAY['workshop:view']); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RAISE NOTICE 'PASS a student sees only their own membership and cannot manage anything';
+  -- another person (user 2) with no membership: nothing
+  PERFORM set_config('request.jwt.claim.sub', u2, true);
+  IF (SELECT count(*) FROM tt_orgs) <> 0 OR tt_can(oid, 'workshop:view') OR jsonb_array_length(tt_my_orgs()) <> 0 THEN RAISE EXCEPTION 'FAIL isolation'; END IF;
+  BEGIN PERFORM tt_effective_permissions(oid, gen_random_uuid()); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RAISE NOTICE 'PASS organizations are isolated from outsiders';
+  -- Admin (no wildcard): cannot escalate
+  PERFORM set_config('request.jwt.claim.sub', ue, true);
+  SELECT id INTO m_d FROM tt_org_members WHERE org_id = oid AND user_id = ud::uuid; SELECT id INTO m_e FROM tt_org_members WHERE org_id = oid AND user_id = ue::uuid;
+  BEGIN PERFORM tt_save_role(oid, NULL, 'Boss', '', ARRAY['workshop:approve']); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_assign_role(oid, m_e, r_owner); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_assign_role(oid, m_e, r_chief); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_save_role(oid, r_chief, 'Chief instructor', '', ARRAY[]::text[]); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_save_role(oid, r_owner, 'Owner', '', ARRAY['member:view']); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_delete_role(oid, r_chief); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_invite_member(oid, 'z@x.com', ARRAY[r_chief]); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  BEGIN PERFORM tt_save_role(oid, NULL, 'Star', '', ARRAY['*']); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Unknown permission%' THEN RAISE; END IF; END;
+  BEGIN PERFORM tt_save_role(oid, NULL, 'Typo', '', ARRAY['nope:nope']); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE 'Unknown permission%' THEN RAISE; END IF; END;
+  RAISE NOTICE 'PASS an admin cannot create, edit, give or invite anything stronger than themselves';
+  -- but an admin can do admin things: custom role within own power, give Student, change a weaker role
+  rid := (tt_save_role(oid, NULL, 'Helper', 'Sees members', ARRAY['member:view','workshop:view'])->>'id')::uuid;
+  PERFORM tt_assign_role(oid, m_d, rid); PERFORM tt_assign_role(oid, m_d, r_student);
+  PERFORM tt_save_role(oid, rid, 'Helper', 'Sees members', ARRAY['member:view']);
+  PERFORM set_config('request.jwt.claim.sub', ud, true);
+  IF NOT tt_can(oid, 'member:view') THEN RAISE EXCEPTION 'FAIL role given not effective'; END IF;
+  IF (SELECT count(*) FROM tt_org_members) <> 3 THEN RAISE EXCEPTION 'FAIL member:view should show 3 members'; END IF;
+  PERFORM set_config('request.jwt.claim.sub', ue, true);
+  PERFORM tt_save_role(oid, rid, 'Helper', '', ARRAY['workshop:view']);
+  PERFORM set_config('request.jwt.claim.sub', ud, true);
+  IF tt_can(oid, 'member:view') OR (SELECT count(*) FROM tt_org_members) <> 1 THEN RAISE EXCEPTION 'FAIL editing a role is not immediate'; END IF;
+  RAISE NOTICE 'PASS admin work succeeds and a role edit takes effect at once for everyone who holds it';
+  -- scoped assignments: instructor of ONE center only
+  PERFORM set_config('request.jwt.claim.sub', uc, true);
+  cid := (tt_save_center(oid, NULL, 'Tunis center', 'Tunis', 'tunis@x.com')->>'id')::uuid;
+  PERFORM tt_assign_role(oid, m_d, r_instr, 'center', cid);
+  PERFORM set_config('request.jwt.claim.sub', ud, true);
+  IF tt_can(oid, 'attendance:mark') OR NOT tt_can(oid, 'attendance:mark', 'center', cid) OR tt_can(oid, 'attendance:mark', 'center', gen_random_uuid()) OR tt_can(oid, 'attendance:mark', 'cohort', cid) THEN RAISE EXCEPTION 'FAIL scope'; END IF;
+  BEGIN PERFORM tt_assign_role(oid, m_d, r_owner, 'center', cid); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+  RAISE NOTICE 'PASS a role given on one center applies only to that center';
+  -- last Owner protection and Owner handover
+  PERFORM set_config('request.jwt.claim.sub', uc, true);
+  SELECT id INTO m_c FROM tt_org_members WHERE org_id = oid AND user_id = uc::uuid; SELECT id INTO a_owner FROM tt_role_assignments WHERE member_id = m_c AND role_id = r_owner;
+  BEGIN PERFORM tt_unassign_role(oid, a_owner); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%at least one Owner%' THEN RAISE; END IF; END;
+  BEGIN PERFORM tt_set_member_status(oid, m_c, 'suspended'); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%yourself%' THEN RAISE; END IF; END;
+  PERFORM tt_assign_role(oid, m_e, r_owner);
+  PERFORM set_config('request.jwt.claim.sub', ue, true);
+  PERFORM tt_set_member_status(oid, m_c, 'suspended');
+  BEGIN PERFORM tt_unassign_role(oid, (SELECT id FROM tt_role_assignments WHERE member_id = m_e AND role_id = r_owner)); RAISE EXCEPTION 'SHOULD FAIL'; EXCEPTION WHEN raise_exception THEN IF SQLERRM NOT LIKE '%at least one Owner%' THEN RAISE; END IF; END;
+  PERFORM set_config('request.jwt.claim.sub', uc, true);
+  IF tt_can(oid, 'member:view') OR jsonb_array_length(tt_my_orgs()) <> 0 THEN RAISE EXCEPTION 'FAIL suspended member keeps power'; END IF;
+  RAISE NOTICE 'PASS the last Owner cannot be removed; a suspended member loses all power at once';
+  -- a refused attempt can be logged by a member; an outsider cannot write the log
+  PERFORM set_config('request.jwt.claim.sub', ud, true);
+  PERFORM tt_log_refused(oid, 'role.manage'); PERFORM set_config('request.jwt.claim.sub', u2, true); PERFORM tt_log_refused(oid, 'spam');
+  PERFORM set_config('request.jwt.claim.sub', ue, true);
+  IF (SELECT count(*) FROM tt_audit WHERE result = 'refused') <> 1 THEN RAISE EXCEPTION 'FAIL refused log'; END IF;
+  SELECT count(*) INTO n FROM tt_audit WHERE action IN ('org.create','member.join','member.invite','role.create','role.update','role.assign','center.create','member.suspended');
+  IF n < 10 THEN RAISE EXCEPTION 'FAIL audit rows missing (%)', n; END IF;
+  RAISE NOTICE 'PASS audit log records changes and refused attempts, and only members can add refusals';
+END $$;
+RESET ROLE;
+DO $$ DECLARE oid uuid := (SELECT id FROM tt_orgs LIMIT 1); BEGIN
+  UPDATE tt_orgs SET status = 'suspended' WHERE id = oid;
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000005', true);
+  SET LOCAL ROLE authenticated;
+  IF tt_can(oid, 'member:view') THEN RAISE EXCEPTION 'FAIL suspended organization still usable'; END IF;
+  RESET ROLE; UPDATE tt_orgs SET status = 'active' WHERE id = oid;
+  RAISE NOTICE 'PASS a suspended organization gives nobody any power';
+END $$;
