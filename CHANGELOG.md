@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.59.8 (2026-12-18)
+
+### Other
+- v2.0 phase B1: organizations, centers, roles, permissions, invitations and audit (database only, additive)
+
 ## 0.59.7 (2026-12-12)
 
 ### Fixes
